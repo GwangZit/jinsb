@@ -1,13 +1,13 @@
 {
  "name": "jinsb",
- "description": "PullOver Lite cho jinsb",
+ "description": "PullOver X cho jinsb",
  "packages": [
   {
    "id": "com.jinsb.pulloverlite",
-   "name": "PullOver Lite",
-   "version": "0.1",
-   "author": "dựa trên ý tưởng PullOver X (mlgm)",
-   "description": "Tay nắm ở cạnh màn hình, chạm để mở danh sách app yêu thích.",
+   "name": "PullOver X",
+   "version": "0.2",
+   "author": "mlgm",
+   "description": "Bản rút gọn cho jinsb (không có cửa sổ nổi): chạm tay nắm ở cạnh màn hình để mở app yêu thích. Dựa trên PullOver X của mlgm (GPL-3.0).",
    "section": "Multitasking",
    "prefs": [
     {
