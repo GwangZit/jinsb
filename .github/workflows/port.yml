@@ -45,6 +45,42 @@ jobs:
           open('jinsb/PrefsUI.m','w',encoding='utf-8').write(head+tail)
           PY
           ! grep -rnE "^(<<<<<<<|>>>>>>>)" jinsb
+      - name: Thêm icon cho tweak
+        run: |
+          cd src
+          git clone -q --depth 1 https://github.com/mlgm66/PullOver-X ../pox
+          ICON="$PWD/../pox/layout/Library/PreferenceBundles/PullOverXPreferences.bundle/PullOverXPreferencesIcon@3x.png" python3 - <<'PY'
+          import base64, urllib.request, os
+          p = 'jinsb/PrefsUI.m'
+          t = open(p, encoding='utf-8').read()
+          def rep(a, b):
+              global t
+              assert t.count(a) == 1, a
+              t = t.replace(a, b)
+          icon = base64.b64encode(open(os.environ['ICON'], 'rb').read()).decode()
+          code = '''// An icon for each compiled tweak: PullOver X has its own picture, the others a symbol on a colour.
+          static UIImage *builtin_icon(NSString *name) {
+              if ([name isEqualToString:@"PullOverX"]) return [UIImage imageWithData:[[NSData alloc] initWithBase64EncodedString:@"''' + icon + '''" options:0]];
+              NSDictionary *looks = @{ @"2nd": @[@"calendar", UIColor.systemRedColor], @"AppData": @[@"folder.fill", UIColor.systemBlueColor],
+                  @"Atria": @[@"square.grid.3x3.fill", UIColor.systemIndigoColor], @"ClipLog": @[@"doc.on.clipboard.fill", UIColor.systemOrangeColor],
+                  @"Cylinder": @[@"rotate.3d", UIColor.systemPurpleColor], @"Dock5": @[@"dock.rectangle", UIColor.systemTealColor],
+                  @"DuoMirror": @[@"arrow.left.and.right", UIColor.systemBrownColor], @"Fonts": @[@"textformat", UIColor.systemGrayColor],
+                  @"KeyboardStyle": @[@"keyboard.fill", UIColor.systemGray2Color], @"MilkyWay": @[@"macwindow.on.rectangle", UIColor.systemCyanColor],
+                  @"NetHUD": @[@"arrow.up.arrow.down", UIColor.systemGreenColor], @"RealActionButton": @[@"button.programmable", UIColor.systemYellowColor],
+                  @"Themes": @[@"paintbrush.fill", UIColor.systemPinkColor] };
+              NSArray *look = looks[name]; if (!look) return nil;
+              CGRect r = CGRectMake(0, 0, 32, 32);
+              return [[[UIGraphicsImageRenderer alloc] initWithSize:r.size] imageWithActions:^(UIGraphicsImageRendererContext *x) {
+                  [(UIColor *)look[1] setFill]; UIRectFill(r);
+                  UIImage *s = [[UIImage systemImageNamed:look[0] withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:16 weight:UIImageSymbolWeightSemibold]] imageWithTintColor:UIColor.whiteColor];
+                  CGFloat k = MIN(1, 24 / MAX(s.size.width, s.size.height)); CGSize z = CGSizeMake(s.size.width * k, s.size.height * k);
+                  [s drawInRect:CGRectMake((32 - z.width) / 2, (32 - z.height) / 2, z.width, z.height)]; }];
+          }
+          '''
+          rep('static UIImage *tweak_icon(UIImage *image) {', code + 'static UIImage *tweak_icon(UIImage *image) {')
+          rep('cell.imageView.image = tweak_icon(nil);', 'cell.imageView.image = tweak_icon(package ? nil : builtin_icon(name));')
+          open(p, 'w', encoding='utf-8').write(t)
+          PY
       - name: Build
         run: |
           cd src
