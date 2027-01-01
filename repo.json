@@ -1,0 +1,47 @@
+{
+ "name": "jinsb",
+ "description": "PullOver Lite cho jinsb",
+ "packages": [
+  {
+   "id": "com.jinsb.pulloverlite",
+   "name": "PullOver Lite",
+   "version": "0.1",
+   "author": "dựa trên ý tưởng PullOver X (mlgm)",
+   "description": "Tay nắm ở cạnh màn hình, chạm để mở danh sách app yêu thích.",
+   "section": "Multitasking",
+   "prefs": [
+    {
+     "key": "apps",
+     "title": "Bundle ID các app (cách nhau bằng dấu phẩy, tối đa 8)",
+     "kind": "text",
+     "default": "com.ss.iphone.ugc.Ame,com.facebook.Facebook,com.apple.mobilesafari"
+    },
+    {
+     "key": "size",
+     "title": "Cỡ tay nắm",
+     "kind": "slider",
+     "default": 34,
+     "min": 24,
+     "max": 60,
+     "step": 2
+    },
+    {
+     "key": "position",
+     "title": "Vị trí dọc (%)",
+     "kind": "slider",
+     "default": 40,
+     "min": 10,
+     "max": 80,
+     "step": 5
+    },
+    {
+     "key": "left",
+     "title": "Đặt bên trái",
+     "kind": "switch",
+     "default": false
+    }
+   ],
+   "script": "// PullOver Lite: an edge handle that opens a column of favorite apps.\nconst ACTION = \"jsbPullOver:\", HANDLE = 7000, APP = 7001;\nlet win = null, open = false, on = true, list = [];\n\nconst num = (key, fallback) => { const v = Number(pref(key)); return pref(key) == null || !v ? fallback : v; };\nconst white = a => cls(\"UIColor\").colorWithWhite_alpha_(1, a);\n\nfunction button(frame, tag, radius) {\n  const b = cls(\"UIButton\").buttonWithType_(0);\n  b.setFrame_(frame);\n  b.setTag_(tag);\n  b.layer().setCornerRadius_(radius);\n  b.setClipsToBounds_(true);\n  b.addTarget_action_forControlEvents_(null, ACTION, 64);\n  win.addSubview_(b);\n  return b;\n}\n\nfunction makeWindow() {\n  const all = cls(\"UIWindow\").allWindowsIncludingInternalWindows_onlyVisibleWindows_(true, true);\n  for (let i = 0; i < all.length; i++) {\n    const scene = all[i].windowScene();\n    if (!scene) continue;\n    win = cls(\"UIWindow\").alloc().initWithWindowScene_(scene);\n    win.setWindowLevel_(999);\n    return true;\n  }\n  return false;\n}\n\nfunction draw() {\n  if (!win && !makeWindow()) return;\n  const old = win.subviews();\n  for (let i = old.length - 1; i >= 0; i--) if (Number(old[i].tag()) >= HANDLE) old[i].removeFromSuperview();\n\n  const screen = cls(\"UIScreen\").mainScreen(), s = screen.bounds(), W = s[2], H = s[3];\n  list = String(pref(\"apps\") || \"\").split(\",\").map(x => x.trim()).filter(x => x).slice(0, 8);\n  const size = num(\"size\", 34), left = !!pref(\"left\"), icon = 48, gap = 10;\n  const panelH = open ? list.length * (icon + gap) + gap : size * 2;\n  const width = open ? size + icon + gap * 2 : size;\n  const height = Math.max(panelH, size * 2);\n  const y = Math.max(50, Math.min(H - height - 30, H * num(\"position\", 40) / 100));\n\n  win.setFrame_([left ? 0 : W - width, y, width, height]);\n\n  const handle = button([left ? width - size : 0, 0, size, size * 2], HANDLE, size / 2);\n  handle.setBackgroundColor_(white(0.92));\n  handle.setTitle_forState_(open === left ? \"‹\" : \"›\", 0);\n  handle.setTitleColor_forState_(cls(\"UIColor\").blackColor(), 0);\n\n  if (open) list.forEach((id, i) => {\n    const b = button([left ? gap : size + gap, gap + i * (icon + gap), icon, icon], APP + i, 11);\n    const image = cls(\"UIImage\")._applicationIconImageForBundleIdentifier_format_scale_(id, 2, screen.scale());\n    if (image) b.setBackgroundImage_forState_(image, 0);\n    else b.setBackgroundColor_(white(0.6));\n  });\n  win.setHidden_(!on);\n}\n\nhook(\"UIApplication\", \"sendAction:to:from:forEvent:\", (self, orig, action, to, from, event) => {\n  if (!on || String(action) !== ACTION || !from) return orig(action, to, from, event);\n  const tag = Number(from.tag());\n  if (tag === HANDLE) open = !open;\n  else {\n    const id = list[tag - APP];\n    open = false;\n    if (id) cls(\"LSApplicationWorkspace\").defaultWorkspace().openApplicationWithBundleID_(id);\n  }\n  after(0.05, draw);\n  return true;\n});\n\ndraw();\nonPrefs(draw);\nonSwitch(state => { on = state; open = false; if (win) win.setHidden_(!on); if (on) draw(); });\nevery(3, () => { if (on && !win) draw(); });\n"
+  }
+ ]
+}
