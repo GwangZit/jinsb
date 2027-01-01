@@ -7,19 +7,12 @@ jobs:
   ipa:
     runs-on: xcode-27
     steps:
-      # Bản dịch cũ được đọc thẳng từ workflow 2.5.0 trong repo này, ĐỪNG xoá file đó
-      - uses: actions/checkout@v4
-        with:
-          path: ci
-      - name: Lấy bản dịch từ workflow 2.5.0
+      - name: Lấy bản dịch từ bản 2.5.0 trong lịch sử repo
         run: |
           python3 - <<'PY'
-          import glob, re, sys
-          for f in glob.glob('ci/.github/workflows/*.y*ml'):
-              t = open(f, encoding='utf-8').read().replace('\r\n', '\n')
-              if re.search(r'^name: Port PullOverX vao jinsb 2\.5\.0$', t, re.M): break
-          else:
-              sys.exit('Không thấy workflow 2.5.0 trong .github/workflows')
+          import re, urllib.request
+          URL = 'https://raw.githubusercontent.com/GwangZit/jinsb/5aef51e/.github/workflows/port.yml'
+          t = urllib.request.urlopen(URL).read().decode('utf-8').replace('\r\n', '\n')
           cut = lambda s: '\n'.join(l[10:] for l in s.split('\n')) + '\n'
           ad = re.findall(r"<<'AD'\n(.*?)\n {10}AD\n", t, re.S)
           vi = re.findall(r"<<'VI'\n(.*?)\n {10}VI\n", t, re.S)
