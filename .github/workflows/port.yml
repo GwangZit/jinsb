@@ -1,4 +1,4 @@
-name: Port PullOverX vao jinsb 2.4.0
+name: Port PullOverX vao jinsb 2.5.0
 
 on:
   workflow_dispatch:
@@ -7,7 +7,7 @@ jobs:
   ipa:
     runs-on: xcode-27
     steps:
-      - name: Gộp source mlgm với jinsb 2.4.0
+      - name: Gộp source mlgm với jinsb 2.5.0
         run: |
           git clone -q https://github.com/mlgm66/jinsb src
           cd src
