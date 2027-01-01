@@ -13,10 +13,10 @@ jobs:
           cd src
           git checkout -q -b port 1d54bb1
           git fetch -q https://github.com/34306/jinsb main
-          git -c user.name=ci -c user.email=ci@ci merge --no-commit --no-ff 1095b83 || true
+          git -c user.name=ci -c user.email=ci@ci merge --no-commit --no-ff 671463e || true
           python3 - <<'PY'
           import re, subprocess
-          UP = '1095b83'
+          UP = '671463e'
           for f, both in (('jinsb/zh-Hans.lproj/Localizable.strings', True), ('jinsb/Hook.m', False)):
               t = open(f, encoding='utf-8').read()
               t, n = re.subn(r'<<<<<<< HEAD\n(.*?)=======\n(.*?)>>>>>>> [^\n]*\n', lambda m: (m[1] + m[2]) if both else m[2], t, flags=re.S)
@@ -81,6 +81,30 @@ jobs:
           rep('cell.imageView.image = tweak_icon(nil);', 'cell.imageView.image = tweak_icon(package ? nil : builtin_icon(name));')
           open(p, 'w', encoding='utf-8').write(t)
           PY
+      - name: Thêm PullOver Pro (bản script, chạy tiếp khi đóng jinsb)
+        run: |
+          git clone -q https://github.com/project-dy/jinsb-repo pop
+          git -C pop checkout -q 2cc1596
+          cp -R pop/tweaks/PullOverPro src/source/tweaks/
+      - name: Bật sẵn "Keep the tweaks running"
+        run: |
+          cd src
+          python3 - <<'PY'
+          p = 'jinsb/KeepRunning.m'
+          t = open(p, encoding='utf-8').read()
+          a = 'BOOL keep_is_on(NSString *option) { return [NSUserDefaults.standardUserDefaults boolForKey:option]; }'
+          b = 'BOOL keep_is_on(NSString *option) { NSUserDefaults *d = NSUserDefaults.standardUserDefaults; return [d objectForKey:option] ? [d boolForKey:option] : [option isEqualToString:kKeepRunning]; }'
+          assert t.count(a) == 1
+          open(p, 'w', encoding='utf-8').write(t.replace(a, b))
+          PY
+          grep -q 'BOOL pref_on' jinsb/ViewController.m && python3 - <<'PY'
+          import re
+          p = 'jinsb/ViewController.m'
+          t = open(p, encoding='utf-8').read()
+          a = 'sw.on = ip.section == 2 ? rl_resident_wanted() : pref_on(key);'
+          assert t.count(a) == 1
+          open(p, 'w', encoding='utf-8').write(t.replace(a, 'sw.on = ip.section == 2 ? rl_resident_wanted() : ip.section == 1 ? keep_is_on(key) : pref_on(key);'))
+          PY
       - name: Build
         run: |
           cd src
@@ -94,6 +118,7 @@ jobs:
         run: |
           mkdir Payload
           cp -R src/build/Build/Products/Debug-iphoneos/jinsb.app Payload/
+          cp pop/LICENSE Payload/jinsb.app/LICENSE-PullOverPro-GPL3.txt
           B=Payload/jinsb.app/jinsb
           strip -S "$B"
           cp "$B" arm64e
