@@ -81,11 +81,6 @@ jobs:
               'sw.on = ip.section == 2 ? rl_resident_wanted() : pref_on(key);',
               'sw.on = ip.section == 2 ? rl_resident_wanted() : ip.section == 1 ? keep_is_on(key) : pref_on(key);')
           PY
-      - name: Thứ trong tuần tiếng Anh (Fri)
-        run: |
-          cd src
-          sed -i '' 's/autoupdatingCurrentLocale/systemLocale/g' jinsb/Tweaks/2nd/2nd_Tweak.s tweak_sources/2nd/Tweak.x tweak_sources/2nd/stay.js
-          ! grep -q autoupdatingCurrentLocale jinsb/Tweaks/2nd/2nd_Tweak.s tweak_sources/2nd/stay.js
       - name: Việt hoá AppData
         run: |
           cd src
