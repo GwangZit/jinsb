@@ -1,4 +1,4 @@
-name: Port PullOverX vao jinsb 2.5.0
+name: Port PullOverX vao jinsb 2.6.0
 
 on:
   workflow_dispatch:
@@ -7,50 +7,37 @@ jobs:
   ipa:
     runs-on: xcode-27
     steps:
-      - name: Gộp source mlgm với jinsb 2.5.0
+      # Bản dịch cũ được đọc thẳng từ workflow 2.5.0 trong repo này, ĐỪNG xoá file đó
+      - uses: actions/checkout@v4
+        with:
+          path: ci
+      - name: Lấy bản dịch từ workflow 2.5.0
+        run: |
+          python3 - <<'PY'
+          import glob, re, sys
+          for f in glob.glob('ci/.github/workflows/*.y*ml'):
+              t = open(f, encoding='utf-8').read().replace('\r\n', '\n')
+              if re.search(r'^name: Port PullOverX vao jinsb 2\.5\.0$', t, re.M): break
+          else:
+              sys.exit('Không thấy workflow 2.5.0 trong .github/workflows')
+          cut = lambda s: '\n'.join(l[10:] for l in s.split('\n')) + '\n'
+          ad = re.findall(r"<<'AD'\n(.*?)\n {10}AD\n", t, re.S)
+          vi = re.findall(r"<<'VI'\n(.*?)\n {10}VI\n", t, re.S)
+          assert len(ad) == 1 and len(vi) == 2, (len(ad), len(vi))
+          for name, body in (('appdata.vi', ad[0]), ('Localizable.strings', vi[0]), ('Tweak.strings', vi[1])):
+              open(name, 'w', encoding='utf-8').write(cut(body))
+          PY
+      - name: Tải source mlgm 2.6.0 (đã có PullOverX + AppData)
         run: |
           git clone -q https://github.com/mlgm66/jinsb src
-          cd src
-          git checkout -q -b port 1d54bb1
-          git fetch -q https://github.com/34306/jinsb main
-          git -c user.name=ci -c user.email=ci@ci merge --no-commit --no-ff 671463e || true
-          python3 - <<'PY'
-          import re, subprocess
-          UP = '671463e'
-          for f, both in (('jinsb/zh-Hans.lproj/Localizable.strings', True), ('jinsb/Hook.m', False)):
-              t = open(f, encoding='utf-8').read()
-              t, n = re.subn(r'<<<<<<< HEAD\n(.*?)=======\n(.*?)>>>>>>> [^\n]*\n', lambda m: (m[1] + m[2]) if both else m[2], t, flags=re.S)
-              assert n == 1, f
-              open(f, 'w', encoding='utf-8').write(t)
-          subprocess.check_call('git show HEAD:jinsb/PrefsUI.m > jinsb/PrefsUI.m', shell=True)
-          m=open('jinsb/PrefsUI.m',encoding='utf-8').read()
-          u=subprocess.check_output(['git','show',UP+':jinsb/PrefsUI.m']).decode()
-          mark='// ---------------- the list of tweaks ----------------'
-          head=m[:m.index(mark)]; tail=u[u.index(mark):]
-          def rep(s,a,b):
-              assert s.count(a)==1,(a,s.count(a)); return s.replace(a,b)
-          head=rep(head,'#import "AppInject.h"\n','#import "AppInject.h"\n#import "Resident.h"\n')
-          head=rep(head,'- (void)defaults { [self.view endEditing:YES]; prefs_reset(_tweak); [self.tableView reloadData]; }','''- (void)defaults {
-              [self.view endEditing:YES]; UIAlertController *a = [UIAlertController alertControllerWithTitle:T(@"Reset all settings of this tweak?") message:nil preferredStyle:UIAlertControllerStyleAlert];
-              [a addAction:[UIAlertAction actionWithTitle:T(@"Reset") style:UIAlertActionStyleDestructive handler:^(UIAlertAction *x) { prefs_reset(self->_tweak); [self.tableView reloadData]; }]];
-              [a addAction:[UIAlertAction actionWithTitle:T(@"Cancel") style:UIAlertActionStyleCancel handler:nil]]; [self presentViewController:a animated:YES completion:nil];
-          }''')
-          head=rep(head,'    return step >= 1 ? [NSString stringWithFormat:@"%.0f", v] : [NSString stringWithFormat:@"%.1f", v];\n','''    int n = 0; for (double s = step; n < 3 && fabs(s - round(s)) > 1e-6; s *= 10) n++;
-              return [NSString stringWithFormat:@"%.*f", n, v];
-          ''')
-          tail=rep(tail,'TweakPrefsViewController *page = [[TweakPrefsViewController alloc] initWithTweak:name]; page.title = [self title:name];','''UIViewController *page = ![self package:name] && [name isEqualToString:@"AppData"]
-                  ? [ADPreferencesController new]
-                  : [[TweakPrefsViewController alloc] initWithTweak:name];
-              if (![name isEqualToString:@"PullOverX"]) page.title = [self title:name];''')
-          open('jinsb/PrefsUI.m','w',encoding='utf-8').write(head+tail)
-          PY
-          ! grep -rnE "^(<<<<<<<|>>>>>>>)" jinsb
+          git -C src checkout -q fb53a42c5bb6e386e98c6efe43a86a220650a230
       - name: Thêm icon cho tweak
         run: |
+          git clone -q --depth 1 https://github.com/mlgm66/PullOver-X pox
+          ICON="$PWD/pox/layout/Library/PreferenceBundles/PullOverXPreferences.bundle/PullOverXPreferencesIcon@3x.png"
           cd src
-          git clone -q --depth 1 https://github.com/mlgm66/PullOver-X ../pox
-          ICON="$PWD/../pox/layout/Library/PreferenceBundles/PullOverXPreferences.bundle/PullOverXPreferencesIcon@3x.png" python3 - <<'PY'
-          import base64, urllib.request, os
+          ICON="$ICON" python3 - <<'PY'
+          import base64, os
           p = 'jinsb/PrefsUI.m'
           t = open(p, encoding='utf-8').read()
           def rep(a, b):
@@ -81,7 +68,7 @@ jobs:
           rep('cell.imageView.image = tweak_icon(nil);', 'cell.imageView.image = tweak_icon(package ? nil : builtin_icon(name));')
           open(p, 'w', encoding='utf-8').write(t)
           PY
-      - name: Thêm PullOver Pro (bản script, chạy tiếp khi đóng jinsb)
+      - name: Thêm PullOver Pro (bản script)
         run: |
           git clone -q https://github.com/project-dy/jinsb-repo pop
           git -C pop checkout -q 2cc1596
@@ -90,20 +77,16 @@ jobs:
         run: |
           cd src
           python3 - <<'PY'
-          p = 'jinsb/KeepRunning.m'
-          t = open(p, encoding='utf-8').read()
-          a = 'BOOL keep_is_on(NSString *option) { return [NSUserDefaults.standardUserDefaults boolForKey:option]; }'
-          b = 'BOOL keep_is_on(NSString *option) { NSUserDefaults *d = NSUserDefaults.standardUserDefaults; return [d objectForKey:option] ? [d boolForKey:option] : [option isEqualToString:kKeepRunning]; }'
-          assert t.count(a) == 1
-          open(p, 'w', encoding='utf-8').write(t.replace(a, b))
-          PY
-          grep -q 'BOOL pref_on' jinsb/ViewController.m && python3 - <<'PY'
-          import re
-          p = 'jinsb/ViewController.m'
-          t = open(p, encoding='utf-8').read()
-          a = 'sw.on = ip.section == 2 ? rl_resident_wanted() : pref_on(key);'
-          assert t.count(a) == 1
-          open(p, 'w', encoding='utf-8').write(t.replace(a, 'sw.on = ip.section == 2 ? rl_resident_wanted() : ip.section == 1 ? keep_is_on(key) : pref_on(key);'))
+          def patch(p, a, b):
+              t = open(p, encoding='utf-8').read()
+              assert t.count(a) == 1, a
+              open(p, 'w', encoding='utf-8').write(t.replace(a, b))
+          patch('jinsb/KeepRunning.m',
+              'BOOL keep_is_on(NSString *option) { return [NSUserDefaults.standardUserDefaults boolForKey:option]; }',
+              'BOOL keep_is_on(NSString *option) { NSUserDefaults *d = NSUserDefaults.standardUserDefaults; return [d objectForKey:option] ? [d boolForKey:option] : [option isEqualToString:kKeepRunning]; }')
+          patch('jinsb/ViewController.m',
+              'sw.on = ip.section == 2 ? rl_resident_wanted() : pref_on(key);',
+              'sw.on = ip.section == 2 ? rl_resident_wanted() : ip.section == 1 ? keep_is_on(key) : pref_on(key);')
           PY
       - name: Thứ trong tuần tiếng Anh (Fri)
         run: |
@@ -113,168 +96,10 @@ jobs:
       - name: Việt hoá AppData
         run: |
           cd src
-          cat > ../appdata.vi <<'AD'
-          "Cancel" = "Huỷ";
-          "Copy" = "Sao chép";
-          "Update" = "Cập nhật";
-          "Clear" = "Xoá";
-          "Reset" = "Đặt lại";
-          "Change" = "Thay đổi";
-          "Offload" = "Gỡ tạm";
-          "Dismiss" = "Đóng";
-          "Okay" = "Đồng ý";
-          "Copy Path" = "Sao chép đường dẫn";
-          "Copy Identifier" = "Sao chép mã định danh";
-          "Open in Filza" = "Mở bằng Filza";
-          "Open in Fila" = "Mở bằng Fila";
-          "Loading..." = "Đang tải...";
-          "Clearing..." = "Đang xoá...";
-          "Cleared!" = "Đã xoá!";
-          "Failed" = "Thất bại";
-          "Updated!" = "Đã cập nhật!";
-          "Reset!" = "Đã đặt lại!";
-          "Copied to clipboard" = "Đã sao chép";
-          "Bundle" = "Gói";
-          "Data" = "Dữ liệu";
-          "Containers" = "Thư mục chứa";
-          "App Groups" = "Nhóm ứng dụng";
-          "App Group" = "Nhóm ứng dụng";
-          "Manage" = "Quản lý";
-          "More Info" = "Thông tin thêm";
-          "Update Badge" = "Sửa\nhuy hiệu";
-          "Clear Caches" = "Xoá\nbộ đệm";
-          "Clear App Data" = "Xoá dữ liệu ứng dụng";
-          "Reset Permissions" = "Đặt lại quyền";
-          "Offload App" = "Gỡ tạm ứng dụng";
-          "Badges" = "Huy hiệu";
-          "Update or clear the app badges count" = "Sửa hoặc xoá số trên huy hiệu ứng dụng";
-          "Badge Count" = "Số huy hiệu";
-          "This will clear all the app permissions to access your Contacts, Photos, Camera, etc.\nNext time you use the app it will ask you again to grant permissions." = "Thao tác này xoá mọi quyền của ứng dụng như Danh bạ, Ảnh, Camera...\nLần sau dùng, ứng dụng sẽ xin quyền lại.";
-          "Back" = "Quay lại";
-          "Expanded" = "Đang mở rộng";
-          "Collapsed" = "Đang thu gọn";
-          "Internal Version" = "Phiên bản nội bộ";
-          "Minimum iOS Version" = "iOS tối thiểu";
-          "Platform Build Version" = "Bản dựng nền tảng";
-          "MORE INFO" = "THÔNG TIN THÊM";
-          "URL SCHEMES (%td)" = "URL SCHEME (%td)";
-          "QUERIES SCHEMES (%td)" = "SCHEME TRUY VẤN (%td)";
-          "ACTIVITY TYPES (%td)" = "LOẠI HOẠT ĐỘNG (%td)";
-          "BACKGROUND MODES (%td)" = "CHẾ ĐỘ NỀN (%td)";
-          "ENTITLEMENTS (%td)" = "QUYỀN ENTITLEMENT (%td)";
-          "Not an Application" = "Không phải ứng dụng";
-          "No Bundle Identifier" = "Không có Bundle Identifier";
-          "Rename" = "Đổi tên";
-          "Enter an app icon name" = "Nhập tên biểu tượng";
-          "Icon Name" = "Tên biểu tượng";
-          "Install Filza or Fila to open the selected directory." = "Cài Filza hoặc Fila để mở thư mục đã chọn.";
-          "Install %@ to open the selected directory." = "Cài %@ để mở thư mục đã chọn.";
-          "Could not open the selected directory in %@." = "Không mở được thư mục đã chọn trong %@.";
-          "Dark" = "Tối";
-          "Light" = "Sáng";
-          "Automatic" = "Tự động";
-          "N/A" = "Không có";
-          "View & Manage Apps Data from Homescreen" = "Xem và quản lý dữ liệu ứng dụng ngay từ Màn hình chính";
-          "Swipe Up on Icon" = "Vuốt lên trên biểu tượng";
-          "Long Press on Icon" = "Nhấn giữ biểu tượng";
-          "Appearance" = "Giao diện";
-          "Open Directories on Tap" = "Chạm để mở thư mục";
-          "Applies to app folders, data folders, and app groups. Long press a folder to choose how to open it." = "Áp dụng cho thư mục ứng dụng, thư mục dữ liệu và nhóm ứng dụng. Nhấn giữ thư mục để chọn cách mở.";
-          "Install Filza or Fila to open folders. Long press a folder to copy its path." = "Cài Filza hoặc Fila để mở thư mục. Nhấn giữ thư mục để sao chép đường dẫn.";
-          "Source Code" = "Mã nguồn";
-          "Open Methods" = "Cách mở";
-          "Original Developer" = "Tác giả gốc";
-          "Current Maintainer" = "Người bảo trì";
-          "Swipe up on an app icon, or long press it and choose AppData from the context menu." = "Vuốt lên trên biểu tượng ứng dụng, hoặc nhấn giữ rồi chọn AppData trong menu.";
-          "Downgrade App" = "Hạ cấp ứng dụng";
-          "Install a newer or older version." = "Cài bản mới hơn hoặc cũ hơn.";
-          "From Server" = "Từ máy chủ";
-          "Custom Version" = "Phiên bản tuỳ chọn";
-          "Enter the version ID to install" = "Nhập ID phiên bản cần cài";
-          "Version ID" = "ID phiên bản";
-          "Downgrade" = "Hạ cấp";
-          "Upgrade" = "Nâng cấp";
-          "Current" = "Hiện tại";
-          "Install" = "Cài đặt";
-          "Unknown Version" = "Không rõ phiên bản";
-          "Please enter a valid version ID" = "Hãy nhập ID phiên bản hợp lệ";
-          "Input Error" = "Lỗi nhập liệu";
-          "Unknown error" = "Lỗi không xác định";
-          "Fetch Failed" = "Lấy dữ liệu thất bại";
-          "Failed to fetch version history" = "Không lấy được lịch sử phiên bản";
-          "This version is already installed." = "Phiên bản này đã được cài.";
-          "This version ID was not found for this app." = "Không tìm thấy ID phiên bản này cho ứng dụng.";
-          "Invalid Version ID" = "ID phiên bản không hợp lệ";
-          "Select Version" = "Chọn phiên bản";
-          "Verifying" = "Đang xác minh";
-          "Requesting" = "Đang yêu cầu";
-          "No version history found" = "Không có lịch sử phiên bản";
-          "Tried all supported App Store regions but couldn't find this app" = "Đã thử mọi vùng App Store được hỗ trợ nhưng không tìm thấy ứng dụng";
-          "Verification Failed" = "Xác minh thất bại";
-          "This process could not read App Store account information. Your sign-in status could not be determined. No installation request was sent." = "Không đọc được thông tin tài khoản App Store nên không xác định được trạng thái đăng nhập. Chưa gửi yêu cầu cài đặt.";
-          "The system did not return an eligible account for purchase verification. No installation request was sent." = "Hệ thống không trả về tài khoản phù hợp để xác minh mua hàng. Chưa gửi yêu cầu cài đặt.";
-          "Couldn't read the purchaser account for this app. Make sure it came from the App Store." = "Không đọc được tài khoản đã mua ứng dụng này. Hãy chắc rằng nó được tải từ App Store.";
-          "Account mismatch.\nPurchaser: %@\nSigned in: %@" = "Sai tài khoản.\nĐã mua bằng: %@\nĐang đăng nhập: %@";
-          "Switch Account" = "Đổi tài khoản";
-          "Switch Apple ID" = "Đổi Apple ID";
-          "Choose an account to verify the purchase" = "Chọn tài khoản để xác minh mua hàng";
-          "Switch to %@" = "Chuyển sang %@";
-          "OK" = "OK";
-          "Change Icon" = "Đổi biểu tượng";
-          "Choose from Photos" = "Chọn từ Ảnh";
-          "Restore Default Icon" = "Khôi phục biểu tượng gốc";
-          "Could not fetch app data.\n\nError: Icon image view has no owner accessor." = "Không lấy được dữ liệu.\n\nLỗi: khung ảnh biểu tượng không có hàm truy cập.";
-          "Could not fetch app data.\n\nError: Could not find the owning icon view." = "Không lấy được dữ liệu.\n\nLỗi: không tìm thấy khung biểu tượng chứa nó.";
-          "Could not fetch app data.\n\nError: Could not find the presenting view controller." = "Không lấy được dữ liệu.\n\nLỗi: không tìm thấy màn hình để hiển thị.";
-          "Could not fetch app data.\n\nError: Icon has no application bundle identifier." = "Không lấy được dữ liệu.\n\nLỗi: biểu tượng không có Bundle Identifier.";
-          "Icon unavailable" = "Không có biểu tượng";
-          "Function Label Order" = "Thứ tự nút chức năng";
-          "Defaults" = "Mặc định";
-          "Install and enable PullOver X with support for external requests." = "Cài và bật PullOver X có hỗ trợ yêu cầu từ bên ngoài.";
-          "PullOver X is unavailable. Enable it and make sure its floating window is visible." = "PullOver X không khả dụng. Bật nó và đảm bảo cửa sổ nổi đang hiện.";
-          "PullOver X cannot host this application." = "PullOver X không mở được ứng dụng này.";
-          "PullOver X is handling another request. Try again shortly." = "PullOver X đang xử lý yêu cầu khác. Thử lại sau.";
-          "PullOver X timed out. Try again shortly." = "PullOver X hết thời gian chờ. Thử lại sau.";
-          "Unable to open this application in PullOver X." = "Không mở được ứng dụng trong PullOver X.";
-          "Restore Default Order" = "Đặt lại";
-          "Drag the handles to reorder. Top to bottom here is left to right in the panel. Changes are saved automatically and applied when you reopen the panel." = "Kéo tay cầm để sắp xếp. Từ trên xuống ở đây là từ trái sang phải trên bảng. Thay đổi được lưu tự động và áp dụng khi mở lại bảng.";
-          "Unable to Save Function Order" = "Không lưu được thứ tự nút. Vui lòng thử lại.";
-          "This will clear the contents of Library, Documents, and tmp in the app's data container and reset its permissions. App Groups will not be changed." = "Thao tác này xoá nội dung Library, Documents và tmp trong dữ liệu ứng dụng và đặt lại quyền. Nhóm ứng dụng không đổi.";
-          "This removes the app to free up storage but keeps its documents, data, and Home Screen icon. Tap the icon to download it again if it is still available in the App Store." = "Gỡ ứng dụng để giải phóng dung lượng nhưng giữ tài liệu, dữ liệu và biểu tượng. Chạm biểu tượng để tải lại nếu còn trên App Store.";
-          "Could not run the permissions helper. If this persists, reinstall AppData." = "Không chạy được trình hỗ trợ quyền. Nếu còn lỗi, hãy cài lại AppData.";
-          "App data was cleared, but permissions could not be reset.\n%@" = "Đã xoá dữ liệu nhưng không đặt lại được quyền.\n%@";
-          "Unavailable" = "Không khả dụng";
-          "Keep Data" = "Giữ dữ liệu";
-          "Open Hosted" = "Mở cửa sổ nổi";
-          "PullOverX" = "PullOverX";
-          "Could not open the App Store." = "Không mở được App Store.";
-          "This will clear Library, Documents, and tmp in the app's data container. Permissions and App Groups will not be changed." = "Thao tác này xoá Library, Documents và tmp trong dữ liệu ứng dụng. Quyền và Nhóm ứng dụng không đổi.";
-          "This system cannot verify the original purchase. The installed app has not been changed." = "Hệ thống không xác minh được lần mua gốc. Ứng dụng đã cài không bị thay đổi.";
-          "This system does not support installing this version." = "Hệ thống không hỗ trợ cài phiên bản này.";
-          "App Store services are unavailable in this process. No installation request was sent." = "Dịch vụ App Store không khả dụng. Chưa gửi yêu cầu cài đặt.";
-          "Could not verify the app's running state. Its data was not changed." = "Không kiểm tra được trạng thái đang chạy. Dữ liệu không bị thay đổi.";
-          "The app or its process changed. Its data was not changed." = "Ứng dụng hoặc tiến trình đã thay đổi. Dữ liệu không bị thay đổi.";
-          "Timed out waiting for the app to stop. Its data was not changed." = "Hết thời gian chờ ứng dụng dừng. Dữ liệu không bị thay đổi.";
-          "Could not stop the app. Its data was not changed." = "Không dừng được ứng dụng. Dữ liệu không bị thay đổi.";
-          "Sign in to the App Store with the original purchasing account and try again." = "Đăng nhập App Store bằng tài khoản đã mua rồi thử lại.";
-          "File manager" = "Trình quản lý tệp";
-          "Keep at least one way to open AppData enabled. The file manager preference applies when both Filza and Fila are installed." = "Giữ ít nhất một cách mở AppData. Lựa chọn trình quản lý tệp áp dụng khi đã cài cả Filza và Fila.";
-          "Save" = "Lưu";
-          "Restore Default Name" = "Khôi phục tên gốc";
-          "Use a name of up to 128 characters without line breaks." = "Dùng tên tối đa 128 ký tự, không xuống dòng.";
-          "Choose a valid image smaller than 16 MB." = "Chọn ảnh hợp lệ nhỏ hơn 16 MB.";
-          "The custom icon folder has unsafe ownership or permissions." = "Thư mục biểu tượng tuỳ chỉnh có chủ sở hữu hoặc quyền không an toàn.";
-          "The custom icon file is invalid." = "Tệp biểu tượng không hợp lệ.";
-          "Could not save the custom icon." = "Không lưu được biểu tượng.";
-          "Invalid app identifier." = "Mã ứng dụng không hợp lệ.";
-          "Icon customization is unavailable on this system." = "Hệ thống này không hỗ trợ đổi biểu tượng.";
-          "Name customization is unavailable on this system." = "Hệ thống này không hỗ trợ đổi tên.";
-          "The system photo picker is unavailable." = "Không mở được trình chọn ảnh của hệ thống.";
-          AD
           python3 - <<'PY'
           p = 'jinsb/Tweaks/AppData/AppData_Sources.s'
           lines = open(p, encoding='utf-8').read().split('\n')
-          i = lines.index(next(l for l in lines if l.startswith('_ADPanelActionOrderKey_block_invoke.english:')))
+          i = next(n for n, l in enumerate(lines) if l.startswith('_ADPanelActionOrderKey_block_invoke.english:'))
           assert lines[i + 1].startswith('\t.asciz')
           out = ''
           for b in open('../appdata.vi', 'rb').read():
@@ -282,6 +107,55 @@ jobs:
               out += '\\' + c if c in '"\\' else '\\n' if c == '\n' else c if 32 <= b < 127 else '\\%03o' % b
           lines[i + 1] = '\t.asciz\t"' + out + '"'
           open(p, 'w', encoding='utf-8').write('\n'.join(lines))
+          PY
+      - name: Việt hoá mô tả và mục trong tab Nguồn
+        run: |
+          python3 - <<'PY'
+          import glob, json
+          VI = {
+              'Apps': 'Ứng dụng', 'Home Screen': 'Màn hình chính', 'System': 'Hệ thống', 'Dock': 'Dock',
+              'Tweaks that come with the app.': 'Các tweak đi kèm ứng dụng.',
+              'Removes the glass behind the floating dock (iPhone Duo, iPad), so the icons stand on the wallpaper.': 'Bỏ lớp kính sau dock nổi (iPhone Duo, iPad), để biểu tượng nằm thẳng trên hình nền.',
+              'Fades the names under the home screen icons, down to hidden.': 'Làm mờ tên dưới biểu tượng ở màn hình chính, đến mức ẩn hẳn.',
+              'Hides the page dots of the home screen.': 'Ẩn các chấm trang ở màn hình chính.',
+              'An example of a tweak for an app: watch stories without being seen, no jump to the next story, no ads in the feed, Reels, stories and videos, no shop and Messenger cards, tabs you do not use hidden.': 'Ví dụ tweak cho ứng dụng: xem tin ẩn danh, không tự nhảy sang tin kế, chặn quảng cáo ở bảng tin, Reels, tin và video, bỏ thẻ mua sắm và Messenger, ẩn tab không dùng.',
+              'No ads in the For You feed.': 'Chặn quảng cáo trong mục Dành cho bạn.',
+              'No promoted posts in the timelines, search and replies.': 'Chặn bài quảng cáo ở dòng thời gian, tìm kiếm và trả lời.',
+              'No ads before and inside videos, none in the feed and in search, playback in the background.': 'Chặn quảng cáo trước và trong video, ở trang chủ và tìm kiếm, phát trong nền.',
+              "Pull a second app over the one you're using. Hold the handle to pick from your recent apps or favorites. Original by c1d3r.": 'Kéo một ứng dụng thứ hai đè lên ứng dụng đang dùng. Giữ tay nắm để chọn từ ứng dụng gần đây hoặc yêu thích. Bản gốc của c1d3r.',
+          }
+          for f in glob.glob('src/source/tweaks/*/package.json') + ['src/source/source.json']:
+              j = json.load(open(f, encoding='utf-8'))
+              for k in ('description', 'section'):
+                  if k in j:
+                      if j[k] not in VI: print('::warning::chưa dịch: ' + j[k])
+                      j[k] = VI.get(j[k], j[k])
+              json.dump(j, open(f, 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
+          # Chuỗi giao diện mới: tên/ghi chú cài đặt đi qua Localizable.strings
+          MORE = {
+              'Search all sources': 'Tìm trong mọi nguồn', 'Search installed tweaks': 'Tìm tweak đã cài',
+              'Search this source': 'Tìm trong nguồn này', 'Nothing found.': 'Không tìm thấy gì.',
+              'None of them is on': 'Chưa bật cái nào', 'its repo.json has a mistake: %@': 'repo.json của nguồn bị lỗi: %@',
+              'Hide the background': 'Ẩn nền', 'Hide the shadow': 'Ẩn bóng đổ',
+              'Label opacity (%)': 'Độ hiện của tên (%)', '0 hides the names.': 'Đặt 0 để ẩn tên.',
+              'No ads': 'Chặn quảng cáo', 'No ads between the videos': 'Chặn quảng cáo giữa các video',
+              'No ads in posts, Reels, stories and videos': 'Chặn quảng cáo trong bài viết, Reels, tin và video',
+              'No promoted posts': 'Chặn bài quảng cáo', 'Play in the background': 'Phát trong nền',
+              'No shop and Messenger cards on posts and reels': 'Bỏ thẻ mua sắm và Messenger trên bài viết và Reels',
+              'Watch stories anonymously': 'Xem tin ẩn danh', 'Stay on a story when it ends': 'Giữ nguyên tin khi xem hết',
+              'Tabs to hide (names, separated by commas)': 'Tab cần ẩn (tên, cách nhau bằng dấu phẩy)',
+              'For example: Reels, Groups. The names are those under the icons, in the language of the app.': 'Ví dụ: Reels, Nhóm. Dùng đúng tên dưới biểu tượng, theo ngôn ngữ của ứng dụng.',
+              'Dark': 'Tối', 'Light': 'Sáng', 'Cube': 'Khối lập phương',
+              'QuickSwitch shows': 'Chuyển nhanh hiển thị', 'Number of recent apps': 'Số ứng dụng gần đây',
+              'Hold the handle, slide to an app and let go to pull it over. Drag it to the middle of the screen to open it full screen. Favorites are app names or bundle identifiers with commas between them.': 'Giữ tay nắm, trượt tới ứng dụng rồi thả để kéo nó ra. Kéo vào giữa màn hình để mở toàn màn hình. Mục yêu thích là tên ứng dụng hoặc bundle ID, cách nhau bằng dấu phẩy.',
+              'Zoom under your finger': 'Phóng to dưới ngón tay', 'Hide labels': 'Ẩn tên', 'Dark handle': 'Tay nắm màu tối',
+              'Close when going home or to the App Switcher': 'Đóng khi về màn hình chính hoặc mở trình chuyển ứng dụng',
+              'Hide in landscape': 'Ẩn khi xoay ngang', 'Move the handle above the keyboard': 'Đưa tay nắm lên trên bàn phím',
+              'Shrink the handle when idle': 'Thu nhỏ tay nắm khi không dùng', 'Shrink after (s)': 'Thu nhỏ sau (giây)',
+          }
+          q = lambda s: json.dumps(s, ensure_ascii=False)
+          with open('Localizable.strings', 'a', encoding='utf-8') as o:
+              o.write(''.join(f'{q(a)} = {q(b)};\n' for a, b in MORE.items()))
           PY
       - name: Build
         run: |
@@ -294,305 +168,12 @@ jobs:
             PRODUCT_BUNDLE_IDENTIFIER=com.mlgm.jinsb CODE_SIGNING_ALLOWED=NO build 2>&1 | tee ../build.log | grep -E " error:|BUILD (SUCCEEDED|FAILED)"
       - name: Đóng gói IPA (chưa ký)
         run: |
-          mkdir Payload
+          mkdir -p Payload
           cp -R src/build/Build/Products/Debug-iphoneos/jinsb.app Payload/
           cp pop/LICENSE Payload/jinsb.app/LICENSE-PullOverPro-GPL3.txt
-          # Giao diện tiếng Việt: iOS tự chọn khi máy để tiếng Việt
           mkdir -p Payload/jinsb.app/vi.lproj
-          cat > Payload/jinsb.app/vi.lproj/Localizable.strings <<'VI'
-          "Log" = "Nhật ký";
-          "Turn All Off" = "Tắt tất cả";
-          "Turn Back On" = "Bật lại";
-          "Turn off all tweaks?" = "Tắt tất cả tweak?";
-          "Built-in tweaks that are already running stay until jinsb is closed. You can turn the same tweaks back on here." = "Tweak tích hợp đang chạy sẽ còn đến khi đóng jinsb. Bạn có thể bật lại các tweak đó tại đây.";
-          "Tweaks" = "Tweak";
-          "Sources" = "Nguồn";
-          "Inject" = "Inject";
-          "Respring" = "Respring";
-          "Defaults" = "Mặc định";
-          "Reset all settings of this tweak?" = "Đặt lại mọi cài đặt của tweak này?";
-          "Reset" = "Đặt lại";
-          "Refreshing SpringBoard…\nThe device may briefly return to the Lock Screen." = "Đang làm mới SpringBoard…\nMáy có thể quay về Màn hình khoá trong giây lát.";
-          "respring.html is missing from the app bundle." = "Thiếu respring.html trong gói ứng dụng.";
-          "Respring did not finish.\nPlease try again." = "Respring chưa hoàn tất.\nVui lòng thử lại.";
-          "Respring could not start." = "Không thể bắt đầu respring.";
-          "The web content process ended before SpringBoard restarted." = "Tiến trình nội dung web đã kết thúc trước khi SpringBoard khởi động lại.";
-          "From sources" = "Từ các nguồn";
-          "Built in" = "Tích hợp sẵn";
-          "On" = "Bật";
-          "No tweak is on" = "Chưa bật tweak nào";
-          "expanded" = "đang mở rộng";
-          "collapsed" = "đang thu gọn";
-          "Built-in tweaks start with the next Inject and run until jinsb is closed. Tweaks from sources start and stop with their switch. Swipe one of those to remove it." = "Tweak tích hợp chạy từ lần Inject kế tiếp cho đến khi đóng jinsb. Tweak từ nguồn bật tắt theo công tắc. Vuốt một tweak đó để xoá.";
-          "Settings" = "Cài đặt";
-          "Remove" = "Xoá";
-          "A tweak from a source starts and stops with its switch. Swipe a row to remove it." = "Tweak từ nguồn bật tắt theo công tắc. Vuốt một dòng để xoá.";
-          "2nd, NetHUD, ClipLog, RealActionButton and Themes stay without this app where that is possible, and then follow their switch at once. For the others a switch chooses what the next Inject starts, and a running one stays until this app ends. Settings apply at once." = "2nd, NetHUD, ClipLog, RealActionButton và Themes chạy được không cần ứng dụng này khi có thể, và khi đó theo công tắc ngay lập tức. Với tweak khác, công tắc chọn những gì lần Inject kế tiếp sẽ chạy, tweak đang chạy sẽ còn đến khi ứng dụng kết thúc. Cài đặt áp dụng ngay.";
-          "A switch chooses what the next Inject starts; a tweak that is already running stays until this app ends. Settings apply at once." = "Công tắc chọn những gì lần Inject kế tiếp sẽ chạy; tweak đang chạy sẽ còn đến khi ứng dụng kết thúc. Cài đặt áp dụng ngay.";
-          "Keep this app open in the background: closing it or a respring removes the tweaks." = "Giữ ứng dụng này mở trong nền: đóng nó hoặc respring sẽ gỡ các tweak.";
-          "OK" = "OK";
-          "Version" = "Phiên bản";
-          "Installed" = "Đã cài";
-          "Author" = "Tác giả";
-          "Section" = "Mục";
-          "Identifier" = "Mã định danh";
-          "Source" = "Nguồn";
-          "Made for" = "Dành cho";
-          "every device except iPhone Duo" = "mọi thiết bị trừ iPhone Duo";
-          "GET" = "TẢI";
-          "UPDATE" = "CẬP NHẬT";
-          "INSTALLED" = "ĐÃ CÀI";
-          "OTHER DEVICE" = "MÁY KHÁC";
-          "Duo only" = "Chỉ cho Duo";
-          "Not for Duo" = "Không dành cho Duo";
-          "No description." = "Không có mô tả.";
-          "The tweak is running. Its switch is in the Tweaks tab." = "Tweak đang chạy. Công tắc nằm ở tab Tweak.";
-          "The tweak starts with the next Inject. Its switch is in the Tweaks tab." = "Tweak sẽ chạy từ lần Inject kế tiếp. Công tắc nằm ở tab Tweak.";
-          "Not installed" = "Chưa cài";
-          "This source could not be read: %@." = "Không đọc được nguồn này: %@.";
-          "This source has no tweaks." = "Nguồn này không có tweak nào.";
-          "Add a source" = "Thêm nguồn";
-          "The address of a source. Tweaks from a source work on SpringBoard like the built-in ones: add only sources you trust. Cydia and Sileo repos do not work." = "Địa chỉ của nguồn. Tweak từ nguồn can thiệp SpringBoard như tweak tích hợp: chỉ thêm nguồn bạn tin tưởng. Repo Cydia và Sileo không dùng được.";
-          "Add" = "Thêm";
-          "Not added" = "Chưa thêm được";
-          "Cancel" = "Huỷ";
-          "Pull down to check the sources again. Swipe a source to remove it; its installed tweaks stay. Touch and hold one to copy its address." = "Kéo xuống để kiểm tra lại các nguồn. Vuốt một nguồn để xoá; tweak đã cài vẫn giữ nguyên. Chạm giữ để sao chép địa chỉ.";
-          "Copy Source Address" = "Sao chép địa chỉ nguồn";
-          "Copy All Addresses" = "Sao chép mọi địa chỉ";
-          "Share…" = "Chia sẻ…";
-          "Not usable: %@" = "Không dùng được: %@";
-          "not a jinsb source (Cydia and Sileo repos do not work here)" = "không phải nguồn jinsb (repo Cydia và Sileo không dùng được)";
-          "%lu tweak" = "%lu tweak";
-          "%lu tweaks" = "%lu tweak";
-          "Updates" = "Bản cập nhật";
-          "The tweak is off. Its switch is in the Tweaks tab." = "Tweak đang tắt. Công tắc nằm ở tab Tweak.";
-          "The tweak starts when you inject its app in the Apps tab. Its switch is there too." = "Tweak chạy khi bạn inject ứng dụng của nó ở tab Ứng dụng. Công tắc cũng ở đó.";
-          "Share the log" = "Chia sẻ nhật ký";
-          "Update All" = "Cập nhật tất cả";
-          "Updating…" = "Đang cập nhật…";
-          "Not everything was updated" = "Chưa cập nhật được hết";
-          "The old version is still running. To start the new one, close jinsb, open it again and tap Inject." = "Bản cũ vẫn đang chạy. Để chạy bản mới, đóng jinsb, mở lại rồi bấm Inject.";
-          "Updated, but the old version is still running: %@. Close jinsb, open it again and tap Inject." = "Đã cập nhật nhưng bản cũ vẫn đang chạy: %@. Đóng jinsb, mở lại rồi bấm Inject.";
-          "not refreshed: %@" = "chưa làm mới: %@";
-          "This source could not be refreshed, the list may be old: %@." = "Không làm mới được nguồn này, danh sách có thể đã cũ: %@.";
-          "That is not a web address." = "Đó không phải địa chỉ web.";
-          "That source is already in the list." = "Nguồn đó đã có trong danh sách.";
-          "The package has no usable identifier." = "Gói không có mã định danh hợp lệ.";
-          "This tweak is made for another kind of device." = "Tweak này dành cho loại thiết bị khác.";
-          "The package has no script." = "Gói không có script.";
-          "The package file is for another tweak." = "Tệp gói thuộc về tweak khác.";
-          "The package could not be saved." = "Không lưu được gói.";
-          "The source does not say where the package is." = "Nguồn không cho biết gói nằm ở đâu.";
-          "The downloaded package is not the one the source lists (checksum mismatch)." = "Gói tải về không khớp với gói nguồn liệt kê (sai checksum).";
-          "The package could not be downloaded: %@." = "Không tải được gói: %@.";
-          "not a web address" = "không phải địa chỉ web";
-          "the server answered %ld" = "máy chủ trả về %ld";
-          "the file is too large" = "tệp quá lớn";
-          "Time format" = "Định dạng giờ";
-          "Date format" = "Định dạng ngày";
-          "Time size" = "Cỡ giờ";
-          "Date size" = "Cỡ ngày";
-          "Time weight" = "Độ đậm giờ";
-          "Regular" = "Thường";
-          "Medium" = "Vừa";
-          "Semibold" = "Hơi đậm";
-          "Bold" = "Đậm";
-          "Formats use the Unicode date patterns: HH:mm, h:mm a, E dd/MM/yyyy, EEEE d MMM, ..." = "Định dạng theo mẫu ngày Unicode: HH:mm, h:mm a, E dd/MM/yyyy, EEEE d MMM, ...";
-          "Layout" = "Bố cục";
-          "Automatic" = "Tự động";
-          "Beside the bell" = "Cạnh chuông";
-          "One line at the top" = "Một dòng ở trên cùng";
-          "Text size" = "Cỡ chữ";
-          "Distance from the top" = "Khoảng cách từ mép trên";
-          "Automatic is \"beside the bell\" on the iPhone Duo and one line at the top elsewhere; the layout is chosen when the tweak starts. Text size and distance belong to the one-line layout and apply at once." = "Tự động là \"cạnh chuông\" trên iPhone Duo và một dòng ở trên cùng trên máy khác; bố cục được chọn khi tweak khởi chạy. Cỡ chữ và khoảng cách dành cho bố cục một dòng và áp dụng ngay.";
-          "Dock on the left" = "Dock bên trái";
-          "Make room in the icon grid" = "Chừa chỗ trong lưới biểu tượng";
-          "Reachability" = "Chế độ một tay";
-          "Reachability moves the screen" = "Chế độ một tay dời màn hình";
-          "Sideways (iOS 27.3)" = "Sang ngang (iOS 27.3)";
-          "Down" = "Xuống";
-          "Width of the tap edge (pt)" = "Độ rộng vùng chạm ở mép (pt)";
-          "Lowered by (% of the screen)" = "Hạ xuống (% màn hình)";
-          "Return after (s)" = "Tự trở về sau (giây)";
-          "The dock moves; the clock, the status items and the Dynamic Island stay where they are.\nReachability is for the cover display and moves the screen as iOS 27.3 does (152 pt sideways at 84 % size). Tap twice on the left or right edge of the screen: the screen goes to that side. Tap the black part, or the edge twice again, to return. The edge takes the touches that begin on it, so keep it narrow." = "Dock được dời; đồng hồ, biểu tượng trạng thái và Dynamic Island giữ nguyên.\nChế độ một tay dành cho màn hình ngoài và dời màn hình như iOS 27.3 (sang ngang 152 pt, cỡ 84 %). Chạm hai lần vào mép trái hoặc phải: màn hình dạt về bên đó. Chạm vùng đen, hoặc chạm mép hai lần nữa, để trở về. Mép sẽ nhận các thao tác bắt đầu trên nó, nên để hẹp.";
-          "Effect" = "Hiệu ứng";
-          "Off" = "Tắt";
-          "Swipe between home screen pages. The effect is recorded for your icon layout and recorded again when the layout changes; it stays until a respring. Effects by the authors of Cylinder and Cylinder Reborn." = "Vuốt giữa các trang màn hình chính. Hiệu ứng được ghi theo bố cục biểu tượng và ghi lại khi bố cục đổi; còn đến khi respring. Hiệu ứng của tác giả Cylinder và Cylinder Reborn.";
-          "SpringBoard crashed" = "SpringBoard đã bị văng";
-          "It happened while %@ was calling “%@”. That tweak may be the cause." = "Xảy ra khi %@ đang gọi “%@”. Tweak đó có thể là nguyên nhân.";
-          "Turn off this tweak" = "Tắt tweak này";
-          "Already injected" = "Đã inject rồi";
-          "The tweaks are running. To start other tweaks, close this app, open it again and tap Inject." = "Tweak đang chạy. Để chạy tweak khác, đóng ứng dụng, mở lại rồi bấm Inject.";
-          "Another app is being entered right now." = "Đang nạp vào một ứng dụng khác.";
-          "Apps" = "Ứng dụng";
-          "Injecting…" = "Đang inject…";
-          "No connection to the app, see the Log tab. Close the app and try again." = "Không kết nối được ứng dụng, xem tab Nhật ký. Đóng ứng dụng rồi thử lại.";
-          "No tweak for this app is installed" = "Chưa cài tweak nào cho ứng dụng này";
-          "Open" = "Mở";
-          "Other apps" = "Ứng dụng khác";
-          "Tap Inject on the Log tab first." = "Hãy bấm Inject ở tab Nhật ký trước.";
-          "The app could not be prepared, see the Log tab. Close it, open it again and try once more." = "Không chuẩn bị được ứng dụng, xem tab Nhật ký. Đóng, mở lại rồi thử lần nữa.";
-          "The app could not be started. Open it once, come back and try again." = "Không mở được ứng dụng. Mở nó một lần, quay lại rồi thử lại.";
-          "The tweaks stay until the app is closed. Keep jinsb open in the background." = "Tweak còn đến khi đóng ứng dụng. Giữ jinsb mở trong nền.";
-          "This app is not installed." = "Ứng dụng này chưa được cài.";
-          "Apps that come with iOS are not supported." = "Không hỗ trợ ứng dụng đi kèm iOS.";
-          "This run of jinsb has entered as many apps as it can. Close jinsb, open it again and tap Inject." = "Lần chạy này jinsb đã nạp vào tối đa số ứng dụng. Đóng jinsb, mở lại rồi bấm Inject.";
-          "Tweaks for apps come from the Sources tab." = "Tweak cho ứng dụng lấy từ tab Nguồn.";
-          "With tweaks" = "Có tweak";
-          "running" = "đang chạy";
-          "Clean up" = "Dọn dẹp";
-          "Tap Inject first: SpringBoard starts the cleanup." = "Bấm Inject trước: SpringBoard sẽ bắt đầu dọn.";
-          "This iOS version has no such cleanup." = "Phiên bản iOS này không có kiểu dọn đó.";
-          "iOS deletes the files that earlier injections left in System Data. This can take several minutes." = "iOS xoá các tệp mà những lần inject trước để lại trong Dữ liệu hệ thống. Có thể mất vài phút.";
-          "Hide icon names on the home screen" = "Ẩn tên biểu tượng ở màn hình chính";
-          "Hide icon names in folders" = "Ẩn tên biểu tượng trong thư mục";
-          "Hide icon names in the App Library" = "Ẩn tên biểu tượng trong Thư viện ứng dụng";
-          "Welcome text on the first page" = "Lời chào ở trang đầu";
-          "Weather icon next to the welcome text" = "Biểu tượng thời tiết cạnh lời chào";
-          "These take effect at the next injection. Everything else is set in Atria's own editor on the home screen." = "Có hiệu lực từ lần inject kế tiếp. Mọi thứ khác chỉnh trong trình sửa của Atria ở màn hình chính.";
-          "One press" = "Bấm một lần";
-          "Two presses" = "Bấm hai lần";
-          "App or shortcut" = "Ứng dụng hoặc phím tắt";
-          "Time for the second press (s)" = "Thời gian chờ lần bấm hai (giây)";
-          "Nothing" = "Không làm gì";
-          "As when held" = "Như khi giữ nút";
-          "Flashlight" = "Đèn pin";
-          "Camera" = "Camera";
-          "Silent mode" = "Chế độ im lặng";
-          "Screenshot" = "Chụp màn hình";
-          "Lock" = "Khoá máy";
-          "Shortcut" = "Phím tắt";
-          "App" = "Ứng dụng";
-          "Keep images" = "Giữ ảnh";
-          "Paste at once" = "Dán ngay";
-          "Save only when the list opens (if iOS asks at every copy)" = "Chỉ lưu khi mở danh sách (nếu iOS hỏi mỗi lần sao chép)";
-          "Opens with a swipe up" = "Mở bằng cách vuốt lên";
-          "On the keyboard" = "Trên bàn phím";
-          "At the right edge" = "Ở mép phải";
-          "At the left edge" = "Ở mép trái";
-          "Entries kept" = "Số mục được giữ";
-          "Theme" = "Giao diện";
-          "None" = "Không có";
-          "Holding the button does what is set in iOS. For \"App\" enter the bundle identifier (com.google.ios.youtube), for \"Shortcut\" its name." = "Giữ nút sẽ làm việc đã đặt trong iOS. Với \"Ứng dụng\" nhập bundle identifier (com.google.ios.youtube), với \"Phím tắt\" nhập tên phím tắt.";
-          "A long swipe up that starts on the keyboard opens the list over any app, or give the Action button \"ClipLog\". Tap an entry to copy it again; swipe it for favourites and delete. Everything copied is kept, passwords too, unless the app marks them. The list stays on this device, in jinsb's folder." = "Vuốt dài lên từ bàn phím để mở danh sách trên mọi ứng dụng, hoặc gán nút Tác vụ cho \"ClipLog\". Chạm một mục để sao chép lại; vuốt để thêm yêu thích hoặc xoá. Mọi thứ đã sao chép đều được giữ, kể cả mật khẩu, trừ khi ứng dụng đánh dấu. Danh sách nằm trên máy, trong thư mục của jinsb.";
-          "Icon themes made for SnowBoard or Anemone. In the Files app put the theme's folder (the one with \"IconBundles\" in it) into On My iPhone > jinsb > Themes, then open this app again. Icons on the home screen, in the dock and in the App Library change; folder previews do not." = "Bộ biểu tượng làm cho SnowBoard hoặc Anemone. Trong ứng dụng Tệp, chép thư mục theme (thư mục chứa \"IconBundles\") vào Trên iPhone > jinsb > Themes, rồi mở lại ứng dụng này. Biểu tượng ở màn hình chính, dock và Thư viện ứng dụng sẽ đổi; hình xem trước thư mục thì không.";
-          "Inject on launch" = "Inject khi mở app";
-          "Return to Home Screen" = "Trở về Màn hình chính";
-          "If SpringBoard crashes during an injection or within a minute after it, jinsb waits for you to tap Inject.\n\nThe Shortcuts app has the action \"Inject\": it starts the tweaks without opening jinsb." = "Nếu SpringBoard văng trong lúc inject hoặc trong một phút sau đó, jinsb sẽ chờ bạn bấm Inject.\n\nỨng dụng Phím tắt có tác vụ \"Inject\": chạy tweak mà không cần mở jinsb.";
-          "jinsb was closed during an injection or right after it. Open jinsb and tap Inject." = "jinsb đã bị đóng trong lúc inject hoặc ngay sau đó. Mở jinsb và bấm Inject.";
-          "The injection failed. Open jinsb to see the log." = "Inject thất bại. Mở jinsb để xem nhật ký.";
-          "iOS does not let jinsb run in the background. Open jinsb instead." = "iOS không cho jinsb chạy nền. Hãy mở jinsb.";
-          "Starts the tweaks without opening jinsb." = "Chạy tweak mà không cần mở jinsb.";
-          "Clippa · Pin a region" = "Clippa · Ghim một vùng";
-          "Drag to select, release to pin" = "Kéo để chọn, thả để ghim";
-          "Couldn't capture this region" = "Không chụp được vùng này";
-          "Close" = "Đóng";
-          "Keep running" = "Chạy nền";
-          "Keep the tweaks running" = "Giữ tweak luôn chạy";
-          "Also after a restart of the iPhone" = "Cả sau khi khởi động lại iPhone";
-          "Apps with tweaks cannot be swiped away" = "Không cho vuốt đóng app có tweak";
-          "Swiping jinsb away in the app switcher only removes its card: it goes on in the background. When it ends all the same, or after a respring, it comes back and starts the tweaks. That takes about half a minute, sometimes a few minutes. Every start can fail or restart the iPhone, as with Inject; after a crash right after one, or several starts without a quiet hour in between, jinsb waits for you. \"Respring\" in jinsb turns the tweaks off until the next Inject.\n\nThe tweaks of an app run until that app ends. An app that cannot be swiped away keeps them." = "Vuốt jinsb trong trình chuyển ứng dụng chỉ xoá thẻ: nó vẫn chạy nền. Nếu nó vẫn bị tắt, hoặc sau respring, nó tự mở lại và chạy tweak. Việc này mất khoảng nửa phút, đôi khi vài phút. Mỗi lần chạy đều có thể lỗi hoặc làm iPhone khởi động lại, như khi Inject; nếu văng ngay sau đó, hoặc chạy nhiều lần liên tiếp không có một giờ yên ổn, jinsb sẽ chờ bạn. \"Respring\" trong jinsb tắt tweak đến lần Inject kế tiếp.\n\nTweak của một ứng dụng chạy đến khi ứng dụng đó kết thúc. Ứng dụng không vuốt đóng được sẽ giữ tweak.";
-          "Background App Refresh is off for jinsb or for all apps: iOS does not start jinsb again after a respring. Turn it on in Settings > General > Background App Refresh." = "Làm mới ứng dụng trong nền đang tắt cho jinsb hoặc mọi ứng dụng: iOS sẽ không mở lại jinsb sau respring. Bật trong Cài đặt > Cài đặt chung > Làm mới ứng dụng trong nền.";
-          "The tweaks are running. To start other tweaks, jinsb has to start again: it closes, and the tweaks are back after about half a minute." = "Tweak đang chạy. Để chạy tweak khác, jinsb phải khởi động lại: nó đóng và tweak trở lại sau khoảng nửa phút.";
-          "Start again" = "Khởi động lại";
-          "jinsb keeps the tweaks running, see Settings." = "jinsb đang giữ tweak chạy, xem Cài đặt.";
-          "SpringBoard has restarted, so the tweaks have stopped. Close this app, open it again and tap Inject." = "SpringBoard đã khởi động lại nên tweak đã dừng. Đóng ứng dụng, mở lại rồi bấm Inject.";
-          "Tweaks from sources" = "Tweak từ nguồn";
-          "Stay without jinsb" = "Chạy không cần jinsb";
-          "These tweaks are scripts. Once started they live in SpringBoard, or in the app they are for, and go on when jinsb is closed. They end with a respring, a restart, or the end of that app. Some of the tweaks that are part of jinsb do the same, the others still need it. A change here counts from the next time the tweaks are started." = "Các tweak này là script. Khi đã chạy, chúng nằm trong SpringBoard hoặc trong ứng dụng đích và vẫn chạy khi đóng jinsb. Chúng kết thúc khi respring, khởi động lại máy, hoặc khi ứng dụng đó kết thúc. Một số tweak tích hợp cũng vậy, số còn lại vẫn cần jinsb. Thay đổi ở đây tính từ lần chạy tweak kế tiếp.";
-          "Keep this app open in the background: closing it removes the tweaks that run in jinsb, and a respring removes all of them." = "Giữ ứng dụng này mở trong nền: đóng nó sẽ gỡ các tweak chạy trong jinsb, còn respring sẽ gỡ tất cả.";
-          "Look" = "Kiểu";
-          "Black" = "Đen";
-          "Picture" = "Ảnh";
-          "Colour" = "Màu";
-          "As in iOS" = "Như iOS";
-          "Darken the picture (%)" = "Làm tối ảnh (%)";
-          "Colour (RRGGBB)" = "Màu (RRGGBB)";
-          "Font" = "Phông chữ";
-          "Size (%)" = "Cỡ (%)";
-          "The keyboard could not be prepared, see the Log tab. Try once more." = "Không chuẩn bị được bàn phím, xem tab Nhật ký. Thử lại lần nữa.";
-          "For the keyboard of all apps. In the Files app put pictures into On My iPhone > jinsb > Keyboard, then open this app again. After Inject the keyboard shows for a few seconds; keep jinsb open until it is gone. The look also stays when this tweak is turned off or jinsb is closed: choose \"As in iOS\" to take it away." = "Dành cho bàn phím của mọi ứng dụng. Trong ứng dụng Tệp, chép ảnh vào Trên iPhone > jinsb > Keyboard, rồi mở lại ứng dụng này. Sau khi Inject, bàn phím hiện vài giây; giữ jinsb mở đến khi nó biến mất. Kiểu này vẫn còn khi tắt tweak hoặc đóng jinsb: chọn \"Như iOS\" để gỡ.";
-          "The font of the home screen, the lock screen, notifications and Control Centre; no file of iOS is changed. For a font of your own put the ttf or otf file, or a folder with its regular and bold files, into On My iPhone > jinsb > Fonts in the Files app, then open this app again. Apps, the status bar clock and some texts of iOS keep their font." = "Phông của màn hình chính, màn hình khoá, thông báo và Trung tâm điều khiển; không tệp nào của iOS bị sửa. Muốn dùng phông riêng, chép tệp ttf hoặc otf, hoặc thư mục chứa bản thường và đậm, vào Trên iPhone > jinsb > Fonts trong ứng dụng Tệp, rồi mở lại ứng dụng này. Ứng dụng, đồng hồ trên thanh trạng thái và một số chữ của iOS giữ phông cũ.";
-          "Change Tweak Setting" = "Đổi cài đặt tweak";
-          "Turns a switch of a tweak on or off without opening jinsb." = "Bật tắt một công tắc của tweak mà không cần mở jinsb.";
-          "Tweak Setting" = "Cài đặt tweak";
-          "Setting" = "Cài đặt";
-          "Change" = "Thay đổi";
-          "Toggle" = "Đảo trạng thái";
-          "Turn On" = "Bật";
-          "Turn Off" = "Tắt";
-          "When iOS asks to allow the paste" = "Khi iOS hỏi cho phép dán";
-          "Show the question" = "Hiện câu hỏi";
-          "Always allow" = "Luôn cho phép";
-          "Never allow" = "Không bao giờ";
-          "Simple floating windows for multitasking on iOS" = "Cửa sổ nổi đơn giản để đa nhiệm trên iOS";
-          "Enable Floating Window" = "Bật cửa sổ nổi";
-          "Quick Switch" = "Chuyển nhanh";
-          "App display" = "Hiển thị ứng dụng";
-          "Recents" = "Gần đây";
-          "Favorites" = "Yêu thích";
-          "Show %ld app slots" = "Hiện %ld ô ứng dụng";
-          "Show 1 app slot" = "Hiện 1 ô ứng dụng";
-          "Show %ld recent apps" = "Hiện %ld ứng dụng gần đây";
-          "Show 1 recent app" = "Hiện 1 ứng dụng gần đây";
-          "Select Favorite Apps" = "Chọn ứng dụng yêu thích";
-          "Touch and hold the handle, then slide to select an app." = "Nhấn giữ tay nắm rồi trượt để chọn ứng dụng.";
-          "Appearance" = "Giao diện";
-          "Hide handle when taking a screenshot" = "Ẩn tay nắm khi chụp màn hình";
-          "Handle size" = "Kích thước tay nắm";
-          "Hidden portion" = "Phần bị ẩn";
-          "Behavior" = "Cách hoạt động";
-          "Handle activation guard" = "Chống chạm nhầm tay nắm";
-          "Auto-nub handle when inactive" = "Tự thu tay nắm khi không dùng";
-          "Hide after %ld seconds" = "Ẩn sau %ld giây";
-          "Hide after 1 second" = "Ẩn sau 1 giây";
-          "Left-handed" = "Thuận tay trái";
-          "Landscape and Keyboard" = "Màn hình ngang và bàn phím";
-          "When landscape" = "Khi xoay ngang";
-          "Rotate" = "Xoay theo";
-          "Hide" = "Ẩn";
-          "Landscape floating window ratio" = "Tỉ lệ cửa sổ khi ngang";
-          "Original" = "Gốc";
-          "Keyboard avoiding" = "Tránh bàn phím";
-          "Enlarge keyboard in landscape" = "Phóng to bàn phím khi ngang";
-          "Feedback" = "Phản hồi";
-          "Haptic feedback" = "Phản hồi rung";
-          "Sound feedback" = "Phản hồi âm thanh";
-          "App Links" = "Liên kết ứng dụng";
-          "URL routing" = "Chuyển hướng URL";
-          "URL Routing Allowlist" = "Danh sách được chuyển hướng URL";
-          "More Information" = "Thông tin thêm";
-          "Follow @c1d3rDev (Original Developer)" = "Theo dõi @c1d3rDev (tác giả gốc)";
-          "mlgm (Current Developer)" = "mlgm (người phát triển hiện tại)";
-          "This version was modified by mlgm based on PullOver Pro." = "Bản này do mlgm sửa từ PullOver Pro.";
-          "Select Apps" = "Chọn ứng dụng";
-          "All Apps" = "Tất cả ứng dụng";
-          "Selected" = "Đã chọn";
-          "Search by name or bundle ID" = "Tìm theo tên hoặc bundle ID";
-          "Loading apps…" = "Đang tải ứng dụng…";
-          "No matching apps" = "Không có ứng dụng phù hợp";
-          "No apps selected" = "Chưa chọn ứng dụng nào";
-          "Start jinsb to load the app list. Existing selections are kept." = "Chạy jinsb để tải danh sách ứng dụng. Lựa chọn hiện có được giữ nguyên.";
-          "Showing saved apps. The list updates when jinsb starts." = "Đang hiện danh sách đã lưu, sẽ cập nhật khi jinsb chạy.";
-          "Showing saved apps. Pull down to retry the update." = "Đang hiện danh sách đã lưu. Kéo xuống để thử cập nhật lại.";
-          "Some apps and icons may be missing until jinsb starts." = "Có thể thiếu ứng dụng và biểu tượng cho đến khi jinsb chạy.";
-          "App list unavailable. Pull down to retry." = "Chưa lấy được danh sách ứng dụng. Kéo xuống để thử lại.";
-          "Drag to change the order in Quick Switch." = "Kéo để đổi thứ tự trong Chuyển nhanh.";
-          "When URL routing is on, links to selected apps can open in a floating window." = "Khi bật chuyển hướng URL, liên kết của ứng dụng đã chọn có thể mở trong cửa sổ nổi.";
-          "PullOver X" = "PullOver X";
-          "Recent Apps" = "Ứng dụng gần đây";
-          "Favorite Apps" = "Ứng dụng yêu thích";
-          "Application slots" = "Số ô ứng dụng";
-          "Recent apps" = "Số ứng dụng gần đây";
-          "Nub after (seconds)" = "Thu gọn sau (giây)";
-          VI
-          cat > Payload/jinsb.app/vi.lproj/Tweak.strings <<'VI'
-          "The current app is already open and can't be shown." = "Ứng dụng này đang mở nên không thể hiện.";
-          "The app could not be opened." = "Không mở được ứng dụng.";
-          "Previous page" = "Trang trước";
-          "Next page" = "Trang sau";
-          VI
-          plutil -lint Payload/jinsb.app/vi.lproj/Localizable.strings
+          cp Localizable.strings Tweak.strings Payload/jinsb.app/vi.lproj/
+          plutil -lint Payload/jinsb.app/vi.lproj/*.strings
           B=Payload/jinsb.app/jinsb
           strip -S "$B"
           cp "$B" arm64e
@@ -611,7 +192,7 @@ jobs:
           zip -qry jinsb-pulloverx.ipa Payload
       - uses: actions/upload-artifact@v4
         with:
-          name: jinsb-pulloverx-ipa
+          name: jinsb-2.6.0-vi-ipa
           path: jinsb-pulloverx.ipa
       - uses: actions/upload-artifact@v4
         if: failure()
