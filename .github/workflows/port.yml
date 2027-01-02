@@ -1,4 +1,4 @@
-name: Fractal + PullOverX (tieng Viet)
+name: jinsb 2.6.0 mlgm (tieng Viet)
 
 on:
   workflow_dispatch:
@@ -7,67 +7,261 @@ jobs:
   ipa:
     runs-on: xcode-27
     steps:
-      - name: Lấy mã
+      - name: "Lấy mã mlgm 2.6.0"
         run: |
-          git clone -q https://github.com/shyalice/fractal
-          git -C fractal checkout -q ff8fa70
-          git clone -q https://github.com/mlgm66/jinsb mlgm
-          git -C mlgm checkout -q 1d54bb1
-      - name: Ghép PullOverX
+          git clone -q https://github.com/mlgm66/jinsb src
+          git -C src checkout -q fb53a42
+      - name: "Bật sẵn 'Keep the tweaks running'"
         run: |
-          cat > port.py <<'PORT'
-          # chạy trong thư mục fractal; mã mlgm66/jinsb nằm ở ../mlgm
-          import re, shutil, subprocess
-          M = '../mlgm'
-          def read(p): return open(p, encoding='utf-8').read()
-          def write(p, t): open(p, 'w', encoding='utf-8').write(t)
-          def rep(p, a, b):
-              t = read(p); assert t.count(a) == 1, (p, a, t.count(a)); write(p, t.replace(a, b))
-          def cut(t, a, b): i = t.index(a); return t[i:t.index(b, i)]
-
-          # 1. mã PullOverX (assembly đã dịch sẵn + header)
-          shutil.copytree(M + '/jinsb/Tweaks/PullOverX', 'jinsb/Tweaks/PullOverX')
-          shutil.copytree(M + '/tweak_sources/PullOverX', 'tweak_sources/PullOverX')
-
-          # 2. phần runtime PullOverX cần (Bridge.m, Hook.m)
-          diff = subprocess.check_output(['git', '-C', M, 'show', '70e02a4', '--', 'jinsb/Bridge.m', 'jinsb/Hook.m'])
-          subprocess.run(['git', 'fetch', '-q', M], check=True)
-          subprocess.run(['git', 'apply', '--3way'], input=diff)
-          t, n = re.subn(r'<<<<<<< ours\n(.*?)=======\n.*?>>>>>>> theirs\n', r'\1', read('jinsb/Hook.m'), flags=re.S)
-          write('jinsb/Hook.m', t)
-
-          # 3. cài đặt của PullOverX
-          src = read(M + '/jinsb/Prefs.m')
-          helpers = ''
-          for name in ('group', 'appList', 'poInfoRow', 'poLink'):
-              m = re.search(r'^static [^\n]*\b%s\([^\n]*\{(?:[^\n]*\}\n|\n.*?^\}\n)' % name, src, re.M | re.S)
-              assert m, name; helpers += m[0]
-          schema = cut(src, '        @"PullOverX": @[', '    }; });')
-          rep('jinsb/Prefs.m', 'static NSDictionary<NSString *, NSArray<NSDictionary *> *> *Schema(void) {', helpers + '\nstatic NSDictionary<NSString *, NSArray<NSDictionary *> *> *Schema(void) {')
-          rep('jinsb/Prefs.m', '    }; });\n    return schema;', schema + '    }; });\n    return schema;')
-          store = cut(src, 'void prefs_store(', 'void prefs_set(')
-          rep('jinsb/Prefs.m', 'void prefs_set(NSString *tweak', store + 'void prefs_set(NSString *tweak')
-          rep('jinsb/Prefs.h', 'void prefs_reset(NSString *tweak);', 'void prefs_reset(NSString *tweak);\nvoid prefs_store(NSString *tweak, NSString *key, id value);')
-
-          # 4. trang cài đặt riêng cho PullOverX
-          ui = read(M + '/jinsb/PrefsUI.m')
-          ui = ui[:ui.index('// ---------------- the list of tweaks ----------------')]
-          ui = ui.replace('#import "../tweak_sources/AppData/Prefs/ADPreferencesController.m"\n', '')
-          ui = ui.replace('TweakPrefsViewController', 'POXPrefsViewController')
-          head = ui[:ui.index('#import')]
-          ui = head + ui[len(head):].replace('#import "Prefs.h"\n', '#import "Prefs.h"\n@interface POXPrefsViewController : UITableViewController\n- (instancetype)initWithTweak:(NSString *)tweak;\n@end\n', 1)
-          write('jinsb/POXPrefs.m', ui)
-          rep('jinsb/PrefsUI.m', '- (instancetype)initWithTweak:(NSString *)tweak {\n', '- (instancetype)initWithTweak:(NSString *)tweak {\n    if ([tweak isEqualToString:@"PullOverX"]) return (id)[[POXPrefsViewController alloc] initWithTweak:tweak];\n')
-          rep('jinsb/PrefsUI.m', '// ---------------- one tweak\'s settings ----------------\n', '// ---------------- one tweak\'s settings ----------------\n@interface POXPrefsViewController : UITableViewController\n- (instancetype)initWithTweak:(NSString *)tweak;\n@end\n')
-          print('PullOverX: xong')
-          PORT
-          cd fractal
-          python3 -I ../port.py
-          ! grep -rnE "^(<<<<<<<|>>>>>>>)" jinsb
-      - name: Việt hoá
+          cd src
+          python3 - <<'PY'
+          p = 'jinsb/KeepRunning.m'
+          t = open(p, encoding='utf-8').read()
+          a = 'BOOL keep_is_on(NSString *option) { return [NSUserDefaults.standardUserDefaults boolForKey:option]; }'
+          b = 'BOOL keep_is_on(NSString *option) { NSUserDefaults *d = NSUserDefaults.standardUserDefaults; return [d objectForKey:option] ? [d boolForKey:option] : [option isEqualToString:kKeepRunning]; }'
+          assert t.count(a) == 1
+          open(p, 'w', encoding='utf-8').write(t.replace(a, b))
+          PY
+          grep -q 'BOOL pref_on' jinsb/ViewController.m && python3 - <<'PY'
+          import re
+          p = 'jinsb/ViewController.m'
+          t = open(p, encoding='utf-8').read()
+          a = 'sw.on = ip.section == 2 ? rl_resident_wanted() : pref_on(key);'
+          assert t.count(a) == 1
+          open(p, 'w', encoding='utf-8').write(t.replace(a, 'sw.on = ip.section == 2 ? rl_resident_wanted() : ip.section == 1 ? keep_is_on(key) : pref_on(key);'))
+          PY
+      - name: "Việt hoá AppData"
         run: |
-          cat > base.strings <<'BASE'
+          cd src
+          cat > ../appdata.vi <<'AD'
+          "Cancel" = "Huỷ";
+          "Copy" = "Sao chép";
+          "Update" = "Cập nhật";
+          "Clear" = "Xoá";
+          "Reset" = "Đặt lại";
+          "Change" = "Thay đổi";
+          "Offload" = "Gỡ tạm";
+          "Dismiss" = "Đóng";
+          "Okay" = "Đồng ý";
+          "Copy Path" = "Sao chép đường dẫn";
+          "Copy Identifier" = "Sao chép mã định danh";
+          "Open in Filza" = "Mở bằng Filza";
+          "Open in Fila" = "Mở bằng Fila";
+          "Loading..." = "Đang tải...";
+          "Clearing..." = "Đang xoá...";
+          "Cleared!" = "Đã xoá!";
+          "Failed" = "Thất bại";
+          "Updated!" = "Đã cập nhật!";
+          "Reset!" = "Đã đặt lại!";
+          "Copied to clipboard" = "Đã sao chép";
+          "Bundle" = "Gói";
+          "Data" = "Dữ liệu";
+          "Containers" = "Thư mục chứa";
+          "App Groups" = "Nhóm ứng dụng";
+          "App Group" = "Nhóm ứng dụng";
+          "Manage" = "Quản lý";
+          "More Info" = "Thông tin thêm";
+          "Update Badge" = "Sửa\nhuy hiệu";
+          "Clear Caches" = "Xoá\nbộ đệm";
+          "Clear App Data" = "Xoá dữ liệu ứng dụng";
+          "Reset Permissions" = "Đặt lại quyền";
+          "Offload App" = "Gỡ tạm ứng dụng";
+          "Badges" = "Huy hiệu";
+          "Update or clear the app badges count" = "Sửa hoặc xoá số trên huy hiệu ứng dụng";
+          "Badge Count" = "Số huy hiệu";
+          "This will clear all the app permissions to access your Contacts, Photos, Camera, etc.\nNext time you use the app it will ask you again to grant permissions." = "Thao tác này xoá mọi quyền của ứng dụng như Danh bạ, Ảnh, Camera...\nLần sau dùng, ứng dụng sẽ xin quyền lại.";
+          "Back" = "Quay lại";
+          "Expanded" = "Đang mở rộng";
+          "Collapsed" = "Đang thu gọn";
+          "Internal Version" = "Phiên bản nội bộ";
+          "Minimum iOS Version" = "iOS tối thiểu";
+          "Platform Build Version" = "Bản dựng nền tảng";
+          "MORE INFO" = "THÔNG TIN THÊM";
+          "URL SCHEMES (%td)" = "URL SCHEME (%td)";
+          "QUERIES SCHEMES (%td)" = "SCHEME TRUY VẤN (%td)";
+          "ACTIVITY TYPES (%td)" = "LOẠI HOẠT ĐỘNG (%td)";
+          "BACKGROUND MODES (%td)" = "CHẾ ĐỘ NỀN (%td)";
+          "ENTITLEMENTS (%td)" = "QUYỀN ENTITLEMENT (%td)";
+          "Not an Application" = "Không phải ứng dụng";
+          "No Bundle Identifier" = "Không có Bundle Identifier";
+          "Rename" = "Đổi tên";
+          "Enter an app icon name" = "Nhập tên biểu tượng";
+          "Icon Name" = "Tên biểu tượng";
+          "Install Filza or Fila to open the selected directory." = "Cài Filza hoặc Fila để mở thư mục đã chọn.";
+          "Install %@ to open the selected directory." = "Cài %@ để mở thư mục đã chọn.";
+          "Could not open the selected directory in %@." = "Không mở được thư mục đã chọn trong %@.";
+          "Dark" = "Tối";
+          "Light" = "Sáng";
+          "Automatic" = "Tự động";
+          "N/A" = "Không có";
+          "View & Manage Apps Data from Homescreen" = "Xem và quản lý dữ liệu ứng dụng ngay từ Màn hình chính";
+          "Swipe Up on Icon" = "Vuốt lên trên biểu tượng";
+          "Long Press on Icon" = "Nhấn giữ biểu tượng";
+          "Appearance" = "Giao diện";
+          "Open Directories on Tap" = "Chạm để mở thư mục";
+          "Applies to app folders, data folders, and app groups. Long press a folder to choose how to open it." = "Áp dụng cho thư mục ứng dụng, thư mục dữ liệu và nhóm ứng dụng. Nhấn giữ thư mục để chọn cách mở.";
+          "Install Filza or Fila to open folders. Long press a folder to copy its path." = "Cài Filza hoặc Fila để mở thư mục. Nhấn giữ thư mục để sao chép đường dẫn.";
+          "Source Code" = "Mã nguồn";
+          "Open Methods" = "Cách mở";
+          "Original Developer" = "Tác giả gốc";
+          "Current Maintainer" = "Người bảo trì";
+          "Swipe up on an app icon, or long press it and choose AppData from the context menu." = "Vuốt lên trên biểu tượng ứng dụng, hoặc nhấn giữ rồi chọn AppData trong menu.";
+          "Downgrade App" = "Hạ cấp ứng dụng";
+          "Install a newer or older version." = "Cài bản mới hơn hoặc cũ hơn.";
+          "From Server" = "Từ máy chủ";
+          "Custom Version" = "Phiên bản tuỳ chọn";
+          "Enter the version ID to install" = "Nhập ID phiên bản cần cài";
+          "Version ID" = "ID phiên bản";
+          "Downgrade" = "Hạ cấp";
+          "Upgrade" = "Nâng cấp";
+          "Current" = "Hiện tại";
+          "Install" = "Cài đặt";
+          "Unknown Version" = "Không rõ phiên bản";
+          "Please enter a valid version ID" = "Hãy nhập ID phiên bản hợp lệ";
+          "Input Error" = "Lỗi nhập liệu";
+          "Unknown error" = "Lỗi không xác định";
+          "Fetch Failed" = "Lấy dữ liệu thất bại";
+          "Failed to fetch version history" = "Không lấy được lịch sử phiên bản";
+          "This version is already installed." = "Phiên bản này đã được cài.";
+          "This version ID was not found for this app." = "Không tìm thấy ID phiên bản này cho ứng dụng.";
+          "Invalid Version ID" = "ID phiên bản không hợp lệ";
+          "Select Version" = "Chọn phiên bản";
+          "Verifying" = "Đang xác minh";
+          "Requesting" = "Đang yêu cầu";
+          "No version history found" = "Không có lịch sử phiên bản";
+          "Tried all supported App Store regions but couldn't find this app" = "Đã thử mọi vùng App Store được hỗ trợ nhưng không tìm thấy ứng dụng";
+          "Verification Failed" = "Xác minh thất bại";
+          "This process could not read App Store account information. Your sign-in status could not be determined. No installation request was sent." = "Không đọc được thông tin tài khoản App Store nên không xác định được trạng thái đăng nhập. Chưa gửi yêu cầu cài đặt.";
+          "The system did not return an eligible account for purchase verification. No installation request was sent." = "Hệ thống không trả về tài khoản phù hợp để xác minh mua hàng. Chưa gửi yêu cầu cài đặt.";
+          "Couldn't read the purchaser account for this app. Make sure it came from the App Store." = "Không đọc được tài khoản đã mua ứng dụng này. Hãy chắc rằng nó được tải từ App Store.";
+          "Account mismatch.\nPurchaser: %@\nSigned in: %@" = "Sai tài khoản.\nĐã mua bằng: %@\nĐang đăng nhập: %@";
+          "Switch Account" = "Đổi tài khoản";
+          "Switch Apple ID" = "Đổi Apple ID";
+          "Choose an account to verify the purchase" = "Chọn tài khoản để xác minh mua hàng";
+          "Switch to %@" = "Chuyển sang %@";
+          "OK" = "OK";
+          "Change Icon" = "Đổi biểu tượng";
+          "Choose from Photos" = "Chọn từ Ảnh";
+          "Restore Default Icon" = "Khôi phục biểu tượng gốc";
+          "Could not fetch app data.\n\nError: Icon image view has no owner accessor." = "Không lấy được dữ liệu.\n\nLỗi: khung ảnh biểu tượng không có hàm truy cập.";
+          "Could not fetch app data.\n\nError: Could not find the owning icon view." = "Không lấy được dữ liệu.\n\nLỗi: không tìm thấy khung biểu tượng chứa nó.";
+          "Could not fetch app data.\n\nError: Could not find the presenting view controller." = "Không lấy được dữ liệu.\n\nLỗi: không tìm thấy màn hình để hiển thị.";
+          "Could not fetch app data.\n\nError: Icon has no application bundle identifier." = "Không lấy được dữ liệu.\n\nLỗi: biểu tượng không có Bundle Identifier.";
+          "Icon unavailable" = "Không có biểu tượng";
+          "Function Label Order" = "Thứ tự nút chức năng";
+          "Defaults" = "Mặc định";
+          "Install and enable PullOver X with support for external requests." = "Cài và bật PullOver X có hỗ trợ yêu cầu từ bên ngoài.";
+          "PullOver X is unavailable. Enable it and make sure its floating window is visible." = "PullOver X không khả dụng. Bật nó và đảm bảo cửa sổ nổi đang hiện.";
+          "PullOver X cannot host this application." = "PullOver X không mở được ứng dụng này.";
+          "PullOver X is handling another request. Try again shortly." = "PullOver X đang xử lý yêu cầu khác. Thử lại sau.";
+          "PullOver X timed out. Try again shortly." = "PullOver X hết thời gian chờ. Thử lại sau.";
+          "Unable to open this application in PullOver X." = "Không mở được ứng dụng trong PullOver X.";
+          "Restore Default Order" = "Đặt lại";
+          "Drag the handles to reorder. Top to bottom here is left to right in the panel. Changes are saved automatically and applied when you reopen the panel." = "Kéo tay cầm để sắp xếp. Từ trên xuống ở đây là từ trái sang phải trên bảng. Thay đổi được lưu tự động và áp dụng khi mở lại bảng.";
+          "Unable to Save Function Order" = "Không lưu được thứ tự nút. Vui lòng thử lại.";
+          "This will clear the contents of Library, Documents, and tmp in the app's data container and reset its permissions. App Groups will not be changed." = "Thao tác này xoá nội dung Library, Documents và tmp trong dữ liệu ứng dụng và đặt lại quyền. Nhóm ứng dụng không đổi.";
+          "This removes the app to free up storage but keeps its documents, data, and Home Screen icon. Tap the icon to download it again if it is still available in the App Store." = "Gỡ ứng dụng để giải phóng dung lượng nhưng giữ tài liệu, dữ liệu và biểu tượng. Chạm biểu tượng để tải lại nếu còn trên App Store.";
+          "Could not run the permissions helper. If this persists, reinstall AppData." = "Không chạy được trình hỗ trợ quyền. Nếu còn lỗi, hãy cài lại AppData.";
+          "App data was cleared, but permissions could not be reset.\n%@" = "Đã xoá dữ liệu nhưng không đặt lại được quyền.\n%@";
+          "Unavailable" = "Không khả dụng";
+          "Keep Data" = "Giữ dữ liệu";
+          "Open Hosted" = "Mở cửa sổ nổi";
+          "PullOverX" = "PullOverX";
+          "Could not open the App Store." = "Không mở được App Store.";
+          "This will clear Library, Documents, and tmp in the app's data container. Permissions and App Groups will not be changed." = "Thao tác này xoá Library, Documents và tmp trong dữ liệu ứng dụng. Quyền và Nhóm ứng dụng không đổi.";
+          "This system cannot verify the original purchase. The installed app has not been changed." = "Hệ thống không xác minh được lần mua gốc. Ứng dụng đã cài không bị thay đổi.";
+          "This system does not support installing this version." = "Hệ thống không hỗ trợ cài phiên bản này.";
+          "App Store services are unavailable in this process. No installation request was sent." = "Dịch vụ App Store không khả dụng. Chưa gửi yêu cầu cài đặt.";
+          "Could not verify the app's running state. Its data was not changed." = "Không kiểm tra được trạng thái đang chạy. Dữ liệu không bị thay đổi.";
+          "The app or its process changed. Its data was not changed." = "Ứng dụng hoặc tiến trình đã thay đổi. Dữ liệu không bị thay đổi.";
+          "Timed out waiting for the app to stop. Its data was not changed." = "Hết thời gian chờ ứng dụng dừng. Dữ liệu không bị thay đổi.";
+          "Could not stop the app. Its data was not changed." = "Không dừng được ứng dụng. Dữ liệu không bị thay đổi.";
+          "Sign in to the App Store with the original purchasing account and try again." = "Đăng nhập App Store bằng tài khoản đã mua rồi thử lại.";
+          "File manager" = "Trình quản lý tệp";
+          "Keep at least one way to open AppData enabled. The file manager preference applies when both Filza and Fila are installed." = "Giữ ít nhất một cách mở AppData. Lựa chọn trình quản lý tệp áp dụng khi đã cài cả Filza và Fila.";
+          "Save" = "Lưu";
+          "Restore Default Name" = "Khôi phục tên gốc";
+          "Use a name of up to 128 characters without line breaks." = "Dùng tên tối đa 128 ký tự, không xuống dòng.";
+          "Choose a valid image smaller than 16 MB." = "Chọn ảnh hợp lệ nhỏ hơn 16 MB.";
+          "The custom icon folder has unsafe ownership or permissions." = "Thư mục biểu tượng tuỳ chỉnh có chủ sở hữu hoặc quyền không an toàn.";
+          "The custom icon file is invalid." = "Tệp biểu tượng không hợp lệ.";
+          "Could not save the custom icon." = "Không lưu được biểu tượng.";
+          "Invalid app identifier." = "Mã ứng dụng không hợp lệ.";
+          "Icon customization is unavailable on this system." = "Hệ thống này không hỗ trợ đổi biểu tượng.";
+          "Name customization is unavailable on this system." = "Hệ thống này không hỗ trợ đổi tên.";
+          "The system photo picker is unavailable." = "Không mở được trình chọn ảnh của hệ thống.";
+          AD
+          python3 - <<'PY'
+          p = 'jinsb/Tweaks/AppData/AppData_Sources.s'
+          lines = open(p, encoding='utf-8').read().split('\n')
+          i = lines.index(next(l for l in lines if l.startswith('_ADPanelActionOrderKey_block_invoke.english:')))
+          assert lines[i + 1].startswith('\t.asciz')
+          out = ''
+          for b in open('../appdata.vi', 'rb').read():
+              c = chr(b)
+              out += '\\' + c if c in '"\\' else '\\n' if c == '\n' else c if 32 <= b < 127 else '\\%03o' % b
+          lines[i + 1] = '\t.asciz\t"' + out + '"'
+          open(p, 'w', encoding='utf-8').write('\n'.join(lines))
+          PY
+      - name: "Thêm icon cho tweak"
+        run: |
+          cd src
+          git clone -q --depth 1 https://github.com/mlgm66/PullOver-X ../pox
+          ICON="$PWD/../pox/layout/Library/PreferenceBundles/PullOverXPreferences.bundle/PullOverXPreferencesIcon@3x.png" python3 - <<'PY'
+          import base64, urllib.request, os
+          p = 'jinsb/PrefsUI.m'
+          t = open(p, encoding='utf-8').read()
+          def rep(a, b):
+              global t
+              assert t.count(a) == 1, a
+              t = t.replace(a, b)
+          icon = base64.b64encode(open(os.environ['ICON'], 'rb').read()).decode()
+          code = '''// An icon for each compiled tweak: PullOver X has its own picture, the others a symbol on a colour.
+          static UIImage *builtin_icon(NSString *name) {
+              if ([name isEqualToString:@"PullOverX"]) return [UIImage imageWithData:[[NSData alloc] initWithBase64EncodedString:@"''' + icon + '''" options:0]];
+              NSDictionary *looks = @{ @"2nd": @[@"calendar", UIColor.systemRedColor], @"AppData": @[@"folder.fill", UIColor.systemBlueColor],
+                  @"Atria": @[@"square.grid.3x3.fill", UIColor.systemIndigoColor], @"ClipLog": @[@"doc.on.clipboard.fill", UIColor.systemOrangeColor],
+                  @"Cylinder": @[@"rotate.3d", UIColor.systemPurpleColor], @"Dock5": @[@"dock.rectangle", UIColor.systemTealColor],
+                  @"DuoMirror": @[@"arrow.left.and.right", UIColor.systemBrownColor], @"Fonts": @[@"textformat", UIColor.systemGrayColor],
+                  @"KeyboardStyle": @[@"keyboard.fill", UIColor.systemGray2Color], @"MilkyWay": @[@"macwindow.on.rectangle", UIColor.systemCyanColor],
+                  @"NetHUD": @[@"arrow.up.arrow.down", UIColor.systemGreenColor], @"RealActionButton": @[@"button.programmable", UIColor.systemYellowColor],
+                  @"Themes": @[@"paintbrush.fill", UIColor.systemPinkColor] };
+              NSArray *look = looks[name]; if (!look) return nil;
+              CGRect r = CGRectMake(0, 0, 32, 32);
+              return [[[UIGraphicsImageRenderer alloc] initWithSize:r.size] imageWithActions:^(UIGraphicsImageRendererContext *x) {
+                  [(UIColor *)look[1] setFill]; UIRectFill(r);
+                  UIImage *s = [[UIImage systemImageNamed:look[0] withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:16 weight:UIImageSymbolWeightSemibold]] imageWithTintColor:UIColor.whiteColor];
+                  CGFloat k = MIN(1, 24 / MAX(s.size.width, s.size.height)); CGSize z = CGSizeMake(s.size.width * k, s.size.height * k);
+                  [s drawInRect:CGRectMake((32 - z.width) / 2, (32 - z.height) / 2, z.width, z.height)]; }];
+          }
+          '''
+          rep('static UIImage *tweak_icon(UIImage *image) {', code + 'static UIImage *tweak_icon(UIImage *image) {')
+          rep('cell.imageView.image = tweak_icon(nil);', 'cell.imageView.image = tweak_icon(package ? nil : builtin_icon(name));')
+          open(p, 'w', encoding='utf-8').write(t)
+          PY
+      - name: "Build"
+        run: |
+          cd src
+          tools/make_source.py source --inline jinsb/default_source.json
+          tools/make_stay.py
+          set -o pipefail
+          xcodebuild -project jinsb.xcodeproj -scheme jinsb -configuration Debug -sdk iphoneos \
+            -derivedDataPath build ARCHS=arm64e ONLY_ACTIVE_ARCH=NO ENABLE_DEBUG_DYLIB=NO \
+            PRODUCT_BUNDLE_IDENTIFIER=com.mlgm.jinsb CODE_SIGNING_ALLOWED=NO build 2>&1 | tee ../build.log | grep -E " error:|BUILD (SUCCEEDED|FAILED)"
+      - name: "Đóng gói IPA (chưa ký)"
+        run: |
+          mkdir Payload
+          cp -R src/build/Build/Products/Debug-iphoneos/jinsb.app Payload/
+          # Giao diện tiếng Việt: iOS tự chọn khi máy để tiếng Việt
+          mkdir -p Payload/jinsb.app/vi.lproj
+          cat > Payload/jinsb.app/vi.lproj/Localizable.strings <<'VI'
           "Log" = "Nhật ký";
+          "None of them is on" = "Chưa bật cái nào";
+          "Nothing found." = "Không tìm thấy gì.";
+          "Search all sources" = "Tìm trong mọi nguồn";
+          "Search installed tweaks" = "Tìm tweak đã cài";
+          "Search this source" = "Tìm trong nguồn này";
+          "its repo.json has a mistake: %@" = "repo.json của nguồn bị lỗi: %@";
           "Turn All Off" = "Tắt tất cả";
           "Turn Back On" = "Bật lại";
           "Turn off all tweaks?" = "Tắt tất cả tweak?";
@@ -352,59 +546,15 @@ jobs:
           "Application slots" = "Số ô ứng dụng";
           "Recent apps" = "Số ứng dụng gần đây";
           "Nub after (seconds)" = "Thu gọn sau (giây)";
-          BASE
-          cat > vi.py <<'VIPY'
-          # tiếng Việt cho fractal: bọc chữ viết cứng bằng NSLocalizedString và tạo vi.lproj
-          import re, glob, os
-          def read(p): return open(p, encoding='utf-8').read()
-          code = {  # chữ viết cứng trong giao diện
-          "Apps":"Ứng dụng","Loading apps…":"Đang tải ứng dụng…","Tap Start on the Log tab first":"Hãy bấm Bắt đầu ở tab Nhật ký trước","No apps found":"Không tìm thấy ứng dụng","Opens tweak settings":"Mở cài đặt tweak","Inject":"Inject","Inject enabled tweaks into %@":"Inject các tweak đang bật vào %@","Done":"Xong","Tweaks":"Tweak","No tweaks available":"Không có tweak","Unable to save tweak selection":"Không lưu được lựa chọn tweak","Injection complete for %@":"Đã inject xong %@","Injection failed":"Inject thất bại","The target could not be injected.":"Không inject được vào ứng dụng.","Injection is unavailable":"Chưa thể inject","OK":"OK",
-          "Back":"Quay lại","Close":"Đóng","In progress":"Đang làm","Complete":"Hoàn tất","Injecting":"Đang inject","Keep app open":"Giữ app mở","Session logs":"Nhật ký phiên","Latest":"Mới nhất","Jump to latest logs":"Đến dòng mới nhất","Injected":"Đã inject","Copy Entry":"Sao chép dòng","Log entry copied":"Đã sao chép","Select Text":"Chọn chữ","Select from All Logs":"Chọn trong toàn bộ nhật ký",
-          "Settings":"Cài đặt","About":"Giới thiệu","Violet":"Tím","Indigo":"Chàm","Plum":"Mận","Color palette":"Bảng màu","Keep running":"Chạy nền","Keep the tweaks running":"Giữ tweak luôn chạy","Also after a restart":"Cả sau khi khởi động lại","Apps with tweaks cannot be swiped away":"Không cho vuốt đóng app có tweak","Kill all tweaks":"Tắt hẳn mọi tweak","Stops resident and local tweak runtimes, including tweaks left running after Fractal was closed.":"Dừng mọi tweak, kể cả tweak còn chạy sau khi đóng Fractal.","Could not kill tweaks":"Không tắt được tweak","Stay without Fractal":"Chạy không cần Fractal","Scripts can keep running after Fractal closes.":"Script vẫn chạy sau khi đóng Fractal.","Made by shyalice":"Tác giả: shyalice","jinsb by 34306":"jinsb của 34306","Source Code":"Mã nguồn","Loading tweaks…":"Đang tải tweak…","Sources":"Nguồn","Loading sources…":"Đang tải nguồn…",
-          "Start":"Bắt đầu","Stop":"Dừng","Starting":"Đang bắt đầu","Refresh":"Làm mới","Copy logs":"Sao chép nhật ký","Share logs":"Chia sẻ nhật ký","Clear logs":"Xoá nhật ký","Shows whether Respring is available":"Cho biết có respring được không","Cleanup is still pending. Try Stop again before restarting.":"Chưa dọn xong. Bấm Dừng lần nữa trước khi khởi động lại.","Could not start the new tweak session. Try Start again.":"Không bắt đầu được phiên mới. Bấm Bắt đầu lại.","Some tweaks could not be refreshed in this session. See the log for details.":"Một số tweak không làm mới được, xem nhật ký.","Log entry":"Dòng nhật ký","Log Entry":"Dòng nhật ký","Logs":"Nhật ký",
-          }
-          files = glob.glob('jinsb/Fractal/Views/*.m') + ['jinsb/ViewController.m', 'jinsb/SceneDelegate.m']
-          used = set()
-          for f in files:
-              out = []
-              for line in read(f).split('\n'):
-                  if not re.search(r'rl_log|NSLog|\bL\(|^\s*static|#define|imageNamed:@|isEqual', line):
-                      def sub(m):
-                          if m[1] not in code: return m[0]
-                          used.add(m[1]); return 'NSLocalizedString(@"%s", nil)' % m[1]
-                      line = re.sub(r'(?<!T\()(?<!NSLocalizedString\()@"((?:[^"\\]|\\.)*)"', sub, line)
-                  out.append(line)
-              open(f, 'w', encoding='utf-8').write('\n'.join(out))
-          other = {  # khoá T() riêng của fractal
-          "Cleanup is still pending. Try Stop again.":"Chưa dọn xong. Bấm Dừng lại lần nữa.","Close Fractal":"Đóng Fractal","Fractal cannot stop the tweak session right now.":"Hiện chưa dừng được phiên tweak.","Fractal is busy. Wait for the current operation to finish.":"Fractal đang bận, chờ thao tác hiện tại xong.","Later":"Để sau","None of them is on":"Chưa bật cái nào","Nothing found.":"Không tìm thấy gì.","Reopen Fractal before starting tweaks again.":"Mở lại Fractal trước khi chạy tweak.","Respring SpringBoard before starting this version of Fractal.":"Hãy respring trước khi chạy phiên bản Fractal này.","Respring required":"Cần respring","Restart Fractal":"Khởi động lại Fractal","Search all sources":"Tìm trong mọi nguồn","Search installed tweaks":"Tìm tweak đã cài","Search this source":"Tìm trong nguồn này","Source tweaks can stay active in SpringBoard after Fractal closes when Stay without Fractal is enabled.":"Tweak từ nguồn vẫn chạy trong SpringBoard sau khi đóng Fractal nếu bật Chạy không cần Fractal.","SpringBoard still has the previous Fractal engine. Respring to load this version safely.":"SpringBoard còn giữ bản Fractal cũ. Hãy respring để nạp bản này an toàn.","Tap Start first: SpringBoard starts the cleanup.":"Bấm Bắt đầu trước: SpringBoard sẽ dọn.","This session needs a fresh process. Close Fractal, reopen it and tap Start.":"Cần tiến trình mới. Đóng Fractal, mở lại rồi bấm Bắt đầu.","its repo.json has a mistake: %@":"repo.json của nó bị lỗi: %@",
-          "Swipe up on the keyboard, or start within 42 points of the selected screen edge below the upper third and swipe straight up. You can also give the Action button \\\"ClipLog\\\". Tap an entry to copy it again; swipe it for favourites and delete. Everything copied is kept, passwords too, unless the app marks them. The list stays on this device, in jinsb's folder.":"Vuốt lên từ bàn phím, hoặc bắt đầu trong 42 điểm từ mép đã chọn, dưới một phần ba phía trên, rồi vuốt thẳng lên. Cũng có thể gán nút Tác vụ cho \\\"ClipLog\\\". Chạm một mục để sao chép lại; vuốt để yêu thích hoặc xoá. Mọi thứ đã sao chép đều được giữ, kể cả mật khẩu, trừ khi app đánh dấu. Danh sách nằm trên máy.",
-          }
-          base = dict(re.findall(r'^"((?:[^"\\]|\\.)*)" = "((?:[^"\\]|\\.)*)";$', read('../base.strings'), re.M))
-          base.update(code); base.update(other)
-          os.makedirs('jinsb/vi.lproj', exist_ok=True)
-          open('jinsb/vi.lproj/Localizable.strings', 'w', encoding='utf-8').write(''.join(f'"{k}" = "{v}";\n' for k, v in base.items()))
-          open('jinsb/vi.lproj/Tweak.strings', 'w', encoding='utf-8').write(''.join(f'"{k}" = "{v}";\n' for k, v in [
-              ("The current app is already open and can't be shown.", "Ứng dụng này đang mở nên không thể hiện."), ("The app could not be opened.", "Không mở được ứng dụng."), ("Previous page", "Trang trước"), ("Next page", "Trang sau")]))
-          print('tiếng Việt:', len(base), 'chuỗi; bọc', len(used), 'chữ viết cứng; không thấy:', sorted(set(code) - used))
-          VIPY
-          cd fractal
-          python3 -I ../vi.py
-      - name: Build
-        run: |
-          cd fractal
-          tools/make_source.py source --inline jinsb/default_source.json
-          tools/make_stay.py
-          set -o pipefail
-          xcodebuild -project jinsb.xcodeproj -scheme jinsb -configuration Debug -sdk iphoneos \
-            -derivedDataPath build ARCHS=arm64e ONLY_ACTIVE_ARCH=NO ENABLE_DEBUG_DYLIB=NO \
-            CODE_SIGNING_ALLOWED=NO build 2>&1 | tee ../build.log | grep -E " error:|BUILD (SUCCEEDED|FAILED)"
-      - name: Đóng gói IPA (chưa ký)
-        run: |
-          mkdir Payload
-          cp -R fractal/build/Build/Products/Debug-iphoneos/fractal.app Payload/
-          cp -R fractal/jinsb/vi.lproj Payload/fractal.app/
-          plutil -lint Payload/fractal.app/vi.lproj/*.strings
-          B=Payload/fractal.app/fractal
+          VI
+          cat > Payload/jinsb.app/vi.lproj/Tweak.strings <<'VI'
+          "The current app is already open and can't be shown." = "Ứng dụng này đang mở nên không thể hiện.";
+          "The app could not be opened." = "Không mở được ứng dụng.";
+          "Previous page" = "Trang trước";
+          "Next page" = "Trang sau";
+          VI
+          plutil -lint Payload/jinsb.app/vi.lproj/Localizable.strings
+          B=Payload/jinsb.app/jinsb
           strip -S "$B"
           cp "$B" arm64e
           cp "$B" x1
@@ -419,11 +569,11 @@ jobs:
           open('x1', 'wb').write(d)
           PY
           lipo -create arm64e x1 -output "$B"
-          zip -qry fractal-pulloverx.ipa Payload
+          zip -qry jinsb-2.6.0-mlgm-vi.ipa Payload
       - uses: actions/upload-artifact@v4
         with:
-          name: fractal-pulloverx-ipa
-          path: fractal-pulloverx.ipa
+          name: jinsb-2.6.0-mlgm-vi-ipa
+          path: jinsb-2.6.0-mlgm-vi.ipa
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
