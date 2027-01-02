@@ -1,4 +1,4 @@
-name: jinsb 2.6.0 mlgm (tieng Viet)
+name: jinsb 2.7.0 + PullOverX (tieng Viet)
 
 on:
   workflow_dispatch:
@@ -7,10 +7,15 @@ jobs:
   ipa:
     runs-on: xcode-27
     steps:
-      - name: "Lấy mã mlgm 2.6.0"
+      - name: "Lấy jinsb 2.7.0, ghép PullOverX và AppData của mlgm"
         run: |
-          git clone -q https://github.com/mlgm66/jinsb src
-          git -C src checkout -q fb53a42
+          git clone -q https://github.com/34306/jinsb src
+          cd src
+          git checkout -q 7738c9099baee144f2085d197a157bbf2d354da8
+          git fetch -q https://github.com/mlgm66/jinsb main
+          git diff --binary 388ee8c595b944d7ebfc4193faa67a1845eb02a7 fb53a42c5bb6e386e98c6efe43a86a220650a230 > ../mlgm.patch
+          git apply --3way --whitespace=nowarn ../mlgm.patch
+          ! grep -rnE "^(<<<<<<<|>>>>>>>)" jinsb
       - name: "Bật sẵn 'Keep the tweaks running'"
         run: |
           cd src
@@ -569,11 +574,11 @@ jobs:
           open('x1', 'wb').write(d)
           PY
           lipo -create arm64e x1 -output "$B"
-          zip -qry jinsb-2.6.0-mlgm-vi.ipa Payload
+          zip -qry jinsb-2.7.0-vi.ipa Payload
       - uses: actions/upload-artifact@v4
         with:
-          name: jinsb-2.6.0-mlgm-vi-ipa
-          path: jinsb-2.6.0-mlgm-vi.ipa
+          name: jinsb-2.7.0-vi-ipa
+          path: jinsb-2.7.0-vi.ipa
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
